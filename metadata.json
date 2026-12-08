@@ -1,0 +1,6 @@
+{
+  "name": "PDFusion",
+  "description": "PDFusion is an all-in-one desktop PDF toolkit designed to merge, split, organize, compress, redact, and manage PDF documents locally.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

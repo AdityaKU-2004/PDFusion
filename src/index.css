@@ -1,0 +1,177 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   PDFusion Design Tokens — Light & Dark Modes
+   ========================================================================== */
+
+:root {
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Light Mode — White, Blue & Green */
+  --bg-main: #F5F8FC;
+  --bg-secondary: #FFFFFF;
+  --bg-sidebar: #FFFFFF;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #F0F5FA;
+  --bg-glass: rgba(255, 255, 255, 0.86);
+
+  --accent-primary: #2563EB;
+  --accent-secondary: #3B82F6;
+  --accent-highlight: #16A36A;
+  --accent-soft: rgba(37, 99, 235, 0.08);
+  --success-fg: #16A36A;
+  --success-bg: #DDF7E9;
+  --warning-fg: #D97706;
+  --danger-fg: #DC2626;
+
+  --text-primary: #172033;
+  --text-secondary: #64748B;
+  --text-muted: #94A3B8;
+
+  --border-subtle: #E2E8F0;
+  --border-strong: #CBD5E1;
+
+  --shadow-card: 0 1px 2px rgba(23, 32, 51, 0.04), 0 4px 12px rgba(23, 32, 51, 0.03);
+  --shadow-elevated: 0 8px 24px rgba(23, 32, 51, 0.08);
+  --glow-focus: 0 0 0 3px rgba(37, 99, 235, 0.16);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+
+  color-scheme: light;
+}
+
+.dark {
+  /* Dark Mode — Black, White & Blue */
+  --bg-main: #090B10;
+  --bg-secondary: #10141D;
+  --bg-sidebar: #0C1018;
+  --bg-card: #151B27;
+  --bg-elevated: #1B2332;
+  --bg-glass: rgba(21, 27, 39, 0.72);
+
+  --accent-primary: #2677FF;
+  --accent-secondary: #4895FF;
+  --accent-highlight: #65B5FF;
+  --accent-soft: rgba(38, 119, 255, 0.14);
+  --success-fg: #34D399;
+  --success-bg: rgba(52, 211, 153, 0.12);
+  --warning-fg: #FBBF24;
+  --danger-fg: #F87171;
+
+  --text-primary: #FFFFFF;
+  --text-secondary: #A7B1C2;
+  --text-muted: #737F91;
+
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32), 0 8px 24px rgba(0, 0, 0, 0.24);
+  --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --glow-focus: 0 0 0 3px rgba(38, 119, 255, 0.28);
+
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bg-main);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 180ms ease, color 180ms ease;
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle desktop-grade scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+/* Reusable subtle glass surface utility */
+.surface-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  border-radius: var(--radius-lg);
+}
+
+.dark .surface-glass {
+  background: linear-gradient(
+    180deg,
+    rgba(27, 35, 50, 0.65) 0%,
+    rgba(21, 27, 39, 0.78) 100%
+  );
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.surface-glass {
+  background-color: var(--bg-glass);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

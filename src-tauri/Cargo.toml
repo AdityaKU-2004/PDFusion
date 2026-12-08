@@ -1,0 +1,18 @@
+[package]
+name = "pdfusion"
+version = "0.1.0"
+description = "PDFusion is an all-in-one desktop PDF toolkit designed to merge, split, organize, compress, redact, and manage PDF documents locally."
+authors = ["PDFusion"]
+edition = "2021"
+
+[lib]
+name = "pdfusion_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
