@@ -70,8 +70,12 @@ export interface ProcessingHistoryItem {
     | 'Flatten PDF';
   sourceNames: string[];
   outputName: string;
+  outputPath?: string;
+  sourceCount?: number;
+  outputPageCount?: number;
+  outputSizeBytes?: number;
   timestamp: string;
   status: 'Completed' | 'Canceled';
   sizeDeltaLabel: string;
-  isDemoData: true;
+  isDemoData?: boolean;
 }

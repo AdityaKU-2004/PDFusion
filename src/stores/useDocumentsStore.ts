@@ -35,6 +35,8 @@ interface DocumentsState {
   toggleStarDocument: (id: string) => void;
   removeDocument: (id: string) => void;
   clearDocuments: () => void;
+  addHistoryEntry: (entry: ProcessingHistoryItem) => void;
+  removeHistoryEntry: (id: string) => void;
   hydrateFromTauriBackend: () => Promise<void>;
 }
 
@@ -169,6 +171,14 @@ export const useDocumentsStore = create<DocumentsState>()(
           void removeDocumentPersistence(id);
         }
       },
+      addHistoryEntry: (entry) =>
+        set((state) => ({
+          history: [entry, ...state.history.filter((h) => h.id !== entry.id)],
+        })),
+      removeHistoryEntry: (id) =>
+        set((state) => ({
+          history: state.history.filter((h) => h.id !== id),
+        })),
       hydrateFromTauriBackend: async () => {
         const backendDocs = await fetchRecentDocumentsFromBackend();
         if (backendDocs && backendDocs.length > 0) {
@@ -182,12 +192,13 @@ export const useDocumentsStore = create<DocumentsState>()(
         // Persist lightweight document metadata & paths only (no PDF binary data)
         documents: state.documents.map((doc) => ({
           ...doc,
-          // Avoid bloating localStorage with thumbnails if many docs exist; keep up to 24 recent thumbnails
+          // Avoid bloating localStorage with thumbnails if many docs exist
           thumbnailDataUrl:
             doc.thumbnailDataUrl && doc.thumbnailDataUrl.length < 40_000
               ? doc.thumbnailDataUrl
               : null,
         })),
+        history: state.history,
       }),
     }
   )
