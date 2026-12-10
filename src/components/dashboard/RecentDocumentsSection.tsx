@@ -1,27 +1,20 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowDownUp,
-  Copy,
-  FileText,
-  FolderX,
-  MoreHorizontal,
-  RotateCcw,
-  Search,
-  Star,
-  Trash2,
-} from 'lucide-react';
-import { Link } from 'react-router-dom';
+import React, { useMemo, useState } from 'react';
+import { ArrowDownUp, FolderOpen, Search } from 'lucide-react';
+import { DocumentList } from '@/src/components/document/DocumentList';
 import { Button } from '@/src/components/ui/Button';
 import { ConfirmModal } from '@/src/components/ui/ConfirmModal';
+import { useDocumentImport } from '@/src/hooks/useDocumentImport';
 import {
   useDocumentsStore,
   usePreferencesStore,
   useUIStore,
 } from '@/src/stores';
-import type { DocumentSortField, PdfDocument } from '@/src/types';
-import { formatFileSize, formatShortDate } from '@/src/utils/format';
+import type { DocumentSortField, PdfDocumentRecord } from '@/src/types';
 
 export const RecentDocumentsSection: React.FC = () => {
+  const { browseAndImport, openExistingDocument, relinkMissingDocument } =
+    useDocumentImport();
+
   const documents = useDocumentsStore((s) => s.documents);
   const searchQuery = useDocumentsStore((s) => s.searchQuery);
   const sortField = useDocumentsStore((s) => s.sortField);
@@ -31,9 +24,6 @@ export const RecentDocumentsSection: React.FC = () => {
   const setSortDirection = useDocumentsStore((s) => s.setSortDirection);
   const toggleStarDocument = useDocumentsStore((s) => s.toggleStarDocument);
   const removeDocument = useDocumentsStore((s) => s.removeDocument);
-  const restoreSampleDocuments = useDocumentsStore(
-    (s) => s.restoreSampleDocuments
-  );
 
   const confirmBeforeDeleting = usePreferencesStore(
     (s) => s.confirmBeforeDeleting
@@ -42,23 +32,7 @@ export const RecentDocumentsSection: React.FC = () => {
   const pendingDeleteDocId = useUIStore((s) => s.pendingDeleteDocId);
   const setPendingDeleteDocId = useUIStore((s) => s.setPendingDeleteDocId);
 
-  const [openMenuDocId, setOpenMenuDocId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const menuContainerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!openMenuDocId) return;
-    const onMouseDown = (event: MouseEvent) => {
-      if (
-        menuContainerRef.current &&
-        !menuContainerRef.current.contains(event.target as Node)
-      ) {
-        setOpenMenuDocId(null);
-      }
-    };
-    document.addEventListener('mousedown', onMouseDown);
-    return () => document.removeEventListener('mousedown', onMouseDown);
-  }, [openMenuDocId]);
 
   const filteredAndSorted = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -66,11 +40,13 @@ export const RecentDocumentsSection: React.FC = () => {
       ? documents.filter(
           (doc) =>
             doc.name.toLowerCase().includes(query) ||
-            doc.category.toLowerCase().includes(query)
+            doc.filePath.toLowerCase().includes(query) ||
+            (doc.metadata.title ?? '').toLowerCase().includes(query) ||
+            (doc.metadata.author ?? '').toLowerCase().includes(query)
         )
       : documents;
 
-    const sorted = [...filtered].sort((a, b) => {
+    return [...filtered].sort((a, b) => {
       let comparison = 0;
       if (sortField === 'name') {
         comparison = a.name.localeCompare(b.name);
@@ -78,23 +54,23 @@ export const RecentDocumentsSection: React.FC = () => {
         comparison = a.sizeBytes - b.sizeBytes;
       } else if (sortField === 'pageCount') {
         comparison = a.pageCount - b.pageCount;
+      } else if (sortField === 'importDate') {
+        comparison =
+          new Date(a.importDate).getTime() - new Date(b.importDate).getTime();
       } else {
         comparison =
-          new Date(a.lastModified).getTime() -
-          new Date(b.lastModified).getTime();
+          new Date(a.lastAccessedDate).getTime() -
+          new Date(b.lastAccessedDate).getTime();
       }
       return sortDirection === 'asc' ? comparison : -comparison;
     });
-
-    return sorted;
   }, [documents, searchQuery, sortField, sortDirection]);
 
   const visibleDocuments = showAll
     ? filteredAndSorted
     : filteredAndSorted.slice(0, 5);
 
-  const handleRequestDelete = (doc: PdfDocument) => {
-    setOpenMenuDocId(null);
+  const handleRequestDelete = (doc: PdfDocumentRecord) => {
     if (confirmBeforeDeleting) {
       setPendingDeleteDocId(doc.id);
     } else {
@@ -103,13 +79,12 @@ export const RecentDocumentsSection: React.FC = () => {
     }
   };
 
-  const handleCopyPath = async (doc: PdfDocument) => {
-    setOpenMenuDocId(null);
+  const handleCopyPath = async (doc: PdfDocumentRecord) => {
     try {
-      await navigator.clipboard.writeText(doc.localPath);
-      showToast('Copied sample document path to clipboard.', 'success');
+      await navigator.clipboard.writeText(doc.filePath);
+      showToast('Copied file path to clipboard.', 'success');
     } catch {
-      showToast(`Sample path: ${doc.localPath}`, 'info');
+      showToast(`File location: ${doc.filePath}`, 'info');
     }
   };
 
@@ -126,11 +101,19 @@ export const RecentDocumentsSection: React.FC = () => {
             Recent Documents
           </h3>
           <p className="text-xs text-[var(--text-muted)]">
-            Sample library data for Phase 1 layout · Local file indexing connects in Phase 2
+            Click any document to open it in the PDF viewer, or drop files anywhere to import
           </p>
         </div>
 
         <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<FolderOpen className="h-3.5 w-3.5" />}
+            onClick={() => void browseAndImport({ openInViewer: true })}
+          >
+            Import PDFs
+          </Button>
           {filteredAndSorted.length > 5 ? (
             <Button
               variant="ghost"
@@ -139,13 +122,7 @@ export const RecentDocumentsSection: React.FC = () => {
             >
               {showAll ? 'Show less' : `View all (${filteredAndSorted.length})`}
             </Button>
-          ) : (
-            <Link to="/history">
-              <Button variant="ghost" size="sm">
-                View all
-              </Button>
-            </Link>
-          )}
+          ) : null}
         </div>
       </div>
 
@@ -158,7 +135,7 @@ export const RecentDocumentsSection: React.FC = () => {
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search sample documents..."
+              placeholder="Search imported PDFs..."
               aria-label="Search recent documents"
               className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
             />
@@ -176,7 +153,8 @@ export const RecentDocumentsSection: React.FC = () => {
               }
               className="h-9 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 text-xs font-medium text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
             >
-              <option value="lastModified">Sort: Last modified</option>
+              <option value="lastAccessedDate">Sort: Last opened</option>
+              <option value="importDate">Sort: Import date</option>
               <option value="name">Sort: File name</option>
               <option value="sizeBytes">Sort: File size</option>
               <option value="pageCount">Sort: Page count</option>
@@ -196,153 +174,26 @@ export const RecentDocumentsSection: React.FC = () => {
           </div>
         </div>
 
-        {/* Document Rows or Empty State */}
-        {visibleDocuments.length === 0 ? (
-          <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-            <div className="flex h-11 w-11 items-center justify-center rounded-[var(--radius-md)] bg-[var(--bg-elevated)] text-[var(--text-muted)]">
-              <FolderX className="h-5 w-5" />
-            </div>
-            <h4 className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
-              {documents.length === 0
-                ? 'No recent documents'
-                : 'No matching documents found'}
-            </h4>
-            <p className="mt-1 max-w-sm text-xs text-[var(--text-secondary)]">
-              {documents.length === 0
-                ? 'Your recent local PDF documents will appear here once Phase 2 document loading is enabled.'
-                : `No sample files match "${searchQuery}". Try another keyword or clear your search filter.`}
-            </p>
-            <div className="mt-4 flex items-center gap-2">
-              {searchQuery ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setSearchQuery('')}
-                >
-                  Clear search
-                </Button>
-              ) : null}
-              {documents.length === 0 ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-                  onClick={restoreSampleDocuments}
-                >
-                  Restore sample documents
-                </Button>
-              ) : null}
-            </div>
-          </div>
-        ) : (
-          <div className="divide-y divide-[var(--border-subtle)]">
-            {visibleDocuments.map((doc) => {
-              const menuOpen = openMenuDocId === doc.id;
-              return (
-                <div
-                  key={doc.id}
-                  className="flex items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-[var(--bg-elevated)]/60"
-                >
-                  {/* Document Icon + Name + Unboxed Metadata */}
-                  <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                      <FileText className="h-4 w-4" />
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-medium text-[var(--text-primary)]">
-                          {doc.name}
-                        </span>
-                        {doc.starred ? (
-                          <Star
-                            aria-label="Starred document"
-                            className="h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-400"
-                          />
-                        ) : null}
-                      </div>
-
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-muted)] tabular-nums">
-                        <span>{doc.fileType}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{doc.category}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono-tabular">
-                          {formatFileSize(doc.sizeBytes)}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>{doc.pageCount} pages</span>
-                        <span aria-hidden="true">·</span>
-                        <span>Modified {formatShortDate(doc.lastModified)}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* More Options Menu */}
-                  <div
-                    className="relative shrink-0"
-                    ref={menuOpen ? menuContainerRef : undefined}
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOpenMenuDocId(menuOpen ? null : doc.id)
-                      }
-                      aria-label={`More options for ${doc.name}`}
-                      aria-expanded={menuOpen}
-                      className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-                    >
-                      <MoreHorizontal className="h-4 w-4" />
-                    </button>
-
-                    {menuOpen ? (
-                      <div className="absolute right-0 z-30 mt-1 w-48 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-card)] py-1.5 shadow-[var(--shadow-elevated)]">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            toggleStarDocument(doc.id);
-                            setOpenMenuDocId(null);
-                          }}
-                          className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-                        >
-                          <Star className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                          <span>
-                            {doc.starred ? 'Remove star' : 'Star document'}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyPath(doc)}
-                          className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-                        >
-                          <Copy className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                          <span>Copy sample path</span>
-                        </button>
-                        <div className="my-1 border-t border-[var(--border-subtle)]" />
-                        <button
-                          type="button"
-                          onClick={() => handleRequestDelete(doc)}
-                          className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-[var(--danger-fg)] hover:bg-[var(--bg-elevated)]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          <span>Remove from list</span>
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+        <DocumentList
+          documents={visibleDocuments}
+          totalCount={documents.length}
+          searchQuery={searchQuery}
+          onClearSearch={() => setSearchQuery('')}
+          onImportFiles={() => void browseAndImport({ openInViewer: true })}
+          onOpenDocument={(doc) => void openExistingDocument(doc)}
+          onRelinkDocument={(doc) => void relinkMissingDocument(doc)}
+          onToggleStar={toggleStarDocument}
+          onCopyPath={(doc) => void handleCopyPath(doc)}
+          onRequestDelete={handleRequestDelete}
+        />
       </div>
 
       <ConfirmModal
         open={Boolean(pendingDeleteDoc)}
-        title="Remove sample document?"
+        title="Remove from recent documents?"
         description={
           pendingDeleteDoc
-            ? `Remove "${pendingDeleteDoc.name}" from the recent documents list? You can restore sample items anytime.`
+            ? `Remove "${pendingDeleteDoc.name}" from PDFusion's recent list? The original PDF file on disk will not be deleted.`
             : ''
         }
         confirmLabel="Remove"

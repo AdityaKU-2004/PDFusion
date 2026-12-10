@@ -1,9 +1,9 @@
 import React from 'react';
 import {
-  Activity,
+  BookOpen,
+  Clock,
   FileCheck2,
   Files,
-  HardDriveDownload,
   type LucideIcon,
 } from 'lucide-react';
 import type { DashboardStat } from '@/src/types';
@@ -14,9 +14,9 @@ interface StatsGridProps {
 
 const STAT_ICONS: Record<DashboardStat['id'], LucideIcon> = {
   'total-docs': Files,
-  'pdfs-processed': FileCheck2,
-  'space-saved': HardDriveDownload,
-  'recent-activity': Activity,
+  'pdfs-imported': FileCheck2,
+  'total-pages': BookOpen,
+  'recent-opened': Clock,
 };
 
 export const StatsGrid: React.FC<StatsGridProps> = ({ stats }) => {
@@ -30,7 +30,7 @@ export const StatsGrid: React.FC<StatsGridProps> = ({ stats }) => {
           Workspace Metrics
         </h3>
         <span className="text-xs text-[var(--text-muted)]">
-          Demonstration values · Phase 1 preview
+          Calculated from imported local documents
         </span>
       </div>
 

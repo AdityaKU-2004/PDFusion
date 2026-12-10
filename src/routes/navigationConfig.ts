@@ -9,6 +9,14 @@ export const APP_ROUTES: NavRouteItem[] = [
     description: 'Overview, quick tools, and recent local PDF documents.',
   },
   {
+    id: 'viewer',
+    label: 'Document Viewer',
+    path: '/viewer',
+    group: 'main',
+    description: 'Inspect PDF pages, thumbnails, zoom controls, and document metadata.',
+    breadcrumbParent: 'Workspace',
+  },
+  {
     id: 'merge',
     label: 'Merge PDF',
     path: '/merge',

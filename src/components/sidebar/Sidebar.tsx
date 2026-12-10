@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  BookOpen,
   Combine,
   FileCode2,
   History,
@@ -24,6 +25,7 @@ import { SidebarItem } from './SidebarItem';
 
 const ROUTE_ICONS: Record<string, LucideIcon> = {
   dashboard: LayoutDashboard,
+  viewer: BookOpen,
   merge: Combine,
   split: Scissors,
   organize: Layers,

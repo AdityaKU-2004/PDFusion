@@ -1,18 +1,41 @@
 import React, { useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import { ImportErrorDialog } from '@/src/components/dialogs/ImportErrorDialog';
+import { PasswordDialog } from '@/src/components/dialogs/PasswordDialog';
+import { GlobalDragDropOverlay } from '@/src/components/document/GlobalDragDropOverlay';
 import { Header } from '@/src/components/header/Header';
 import { Sidebar } from '@/src/components/sidebar/Sidebar';
 import { ToastHost } from '@/src/components/ui/ToastHost';
+import { useDocumentImport } from '@/src/hooks/useDocumentImport';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
-import { useNavigationStore, usePreferencesStore } from '@/src/stores';
+import {
+  useDocumentsStore,
+  useNavigationStore,
+  usePreferencesStore,
+  useViewerStore,
+} from '@/src/stores';
 
 export const AppLayout: React.FC = () => {
   const location = useLocation();
   useDocumentTitle();
+
   const rememberLastOpenedPage = usePreferencesStore(
     (s) => s.rememberLastOpenedPage
   );
   const setLastVisitedPath = useNavigationStore((s) => s.setLastVisitedPath);
+  const hydrateFromTauriBackend = useDocumentsStore(
+    (s) => s.hydrateFromTauriBackend
+  );
+  const importErrors = useDocumentsStore((s) => s.importErrors);
+  const clearImportErrors = useDocumentsStore((s) => s.clearImportErrors);
+  const passwordPrompt = useViewerStore((s) => s.passwordPrompt);
+
+  const { submitPasswordForPendingDoc, cancelPasswordPrompt } =
+    useDocumentImport();
+
+  useEffect(() => {
+    void hydrateFromTauriBackend();
+  }, [hydrateFromTauriBackend]);
 
   useEffect(() => {
     if (rememberLastOpenedPage) {
@@ -32,6 +55,13 @@ export const AppLayout: React.FC = () => {
         </main>
       </div>
 
+      <GlobalDragDropOverlay />
+      <PasswordDialog
+        prompt={passwordPrompt}
+        onSubmit={submitPasswordForPendingDoc}
+        onCancel={cancelPasswordPrompt}
+      />
+      <ImportErrorDialog errors={importErrors} onClose={clearImportErrors} />
       <ToastHost />
     </div>
   );

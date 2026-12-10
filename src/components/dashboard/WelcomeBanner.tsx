@@ -1,10 +1,16 @@
 import React from 'react';
-import { ArrowRight, Combine } from 'lucide-react';
+import { ArrowRight, BookOpen, FolderOpen } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PdfusionLogo } from '@/src/components/common/PdfusionLogo';
 import { Button } from '@/src/components/ui/Button';
+import { useDocumentImport } from '@/src/hooks/useDocumentImport';
+import { useDocumentsStore, useViewerStore } from '@/src/stores';
 
 export const WelcomeBanner: React.FC = () => {
+  const { browseAndImport } = useDocumentImport();
+  const isImporting = useDocumentsStore((s) => s.isImporting);
+  const openTabCount = useViewerStore((s) => s.openTabs.length);
+
   return (
     <section className="surface-card surface-glass relative overflow-hidden p-6 sm:p-7">
       <div className="flex flex-col justify-between gap-6 md:flex-row md:items-center">
@@ -24,20 +30,25 @@ export const WelcomeBanner: React.FC = () => {
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-3">
-          <Link to="/merge">
-            <Button
-              variant="primary"
-              size="md"
-              leftIcon={<Combine className="h-4 w-4" />}
-            >
-              Merge PDFs
-            </Button>
-          </Link>
+          <Button
+            variant="primary"
+            size="md"
+            disabled={isImporting}
+            leftIcon={<FolderOpen className="h-4 w-4" />}
+            onClick={() => void browseAndImport({ openInViewer: true })}
+          >
+            {isImporting ? 'Importing...' : 'Browse Files'}
+          </Button>
           <Link
-            to="/settings"
+            to="/viewer"
             className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 text-sm font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] whitespace-nowrap shrink-0"
           >
-            <span>Preferences</span>
+            <BookOpen className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+            <span>
+              {openTabCount > 0
+                ? `Document Viewer (${openTabCount})`
+                : 'Document Viewer'}
+            </span>
             <ArrowRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
           </Link>
         </div>

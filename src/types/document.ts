@@ -1,33 +1,62 @@
-export type DocumentCategory =
-  | 'Contract'
-  | 'Financial'
-  | 'Technical'
-  | 'Research'
-  | 'Presentation'
-  | 'Archive';
+export type DocumentValidationStatus =
+  | 'valid'
+  | 'invalid'
+  | 'missing'
+  | 'password-required'
+  | 'error';
 
-export interface PdfDocument {
+export type DocumentLoadingStatus =
+  | 'idle'
+  | 'loading'
+  | 'ready'
+  | 'password-required'
+  | 'unavailable'
+  | 'error';
+
+export type DocumentSourceKind = 'tauri-path' | 'browser-file';
+
+export interface PdfMetadata {
+  title: string | null;
+  author: string | null;
+  subject: string | null;
+  creator: string | null;
+  producer: string | null;
+  creationDate: string | null;
+  modificationDate: string | null;
+  pdfVersion: string | null;
+}
+
+export interface PdfDocumentRecord {
   id: string;
   name: string;
   fileType: 'PDF';
+  filePath: string;
   sizeBytes: number;
   pageCount: number;
-  lastModified: string; // ISO date string
-  category: DocumentCategory;
-  localPath: string;
+  importDate: string;
+  lastAccessedDate: string;
+  metadata: PdfMetadata;
+  loadingStatus: DocumentLoadingStatus;
+  validationStatus: DocumentValidationStatus;
+  thumbnailDataUrl: string | null;
+  sourceKind: DocumentSourceKind;
   starred?: boolean;
-  isMockSample: true;
 }
 
-export type DocumentSortField = 'lastModified' | 'name' | 'sizeBytes' | 'pageCount';
+export type DocumentSortField =
+  | 'lastAccessedDate'
+  | 'importDate'
+  | 'name'
+  | 'sizeBytes'
+  | 'pageCount';
+
 export type SortDirection = 'asc' | 'desc';
 
 export interface DashboardStat {
-  id: 'total-docs' | 'pdfs-processed' | 'space-saved' | 'recent-activity';
+  id: 'total-docs' | 'pdfs-imported' | 'total-pages' | 'recent-opened';
   label: string;
   value: string;
   context: string;
-  isDemoData: true;
 }
 
 export interface ProcessingHistoryItem {

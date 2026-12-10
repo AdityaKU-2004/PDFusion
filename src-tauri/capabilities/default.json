@@ -1,11 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default Phase 1 capability permissions for PDFusion main desktop window",
+  "description": "Least-privilege capability permissions for PDFusion Phase 2 (dialog open + core window/app; file access stays inside validated Rust commands)",
   "windows": ["main"],
   "permissions": [
     "core:default",
     "core:window:default",
-    "core:app:default"
+    "core:app:default",
+    "dialog:default",
+    "dialog:allow-open"
   ]
 }

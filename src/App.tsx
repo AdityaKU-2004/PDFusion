@@ -24,6 +24,7 @@ import { OrganizePdfPage } from '@/src/pages/OrganizePDF/OrganizePdfPage';
 import { RedactPdfPage } from '@/src/pages/RedactPDF/RedactPdfPage';
 import { SettingsPage } from '@/src/pages/Settings/SettingsPage';
 import { SplitPdfPage } from '@/src/pages/SplitPDF/SplitPdfPage';
+import { ViewerPage } from '@/src/pages/Viewer/ViewerPage';
 import {
   applyThemeToDocument,
   useNavigationStore,
@@ -69,6 +70,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<AppLayout />}>
             <Route index element={<DashboardPage />} />
+            <Route path="viewer" element={<ViewerPage />} />
             <Route path="merge" element={<MergePdfPage />} />
             <Route path="split" element={<SplitPdfPage />} />
             <Route path="organize" element={<OrganizePdfPage />} />
