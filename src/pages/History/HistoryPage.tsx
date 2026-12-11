@@ -26,6 +26,7 @@ export const HistoryPage: React.FC = () => {
   const showToast = useUIStore((s) => s.showToast);
 
   const [operationFilter, setOperationFilter] = useState<string>('all');
+  const [expandedOutputsId, setExpandedOutputsId] = useState<string | null>(null);
 
   const operations = useMemo(() => {
     const unique = Array.from(new Set(history.map((item) => item.operation)));
@@ -42,10 +43,10 @@ export const HistoryPage: React.FC = () => {
     [history]
   );
 
-  const handleOpenPdf = async (item: ProcessingHistoryItem) => {
-    if (!item.outputPath) return;
+  const openPathInViewer = async (targetPath: string) => {
+    if (!targetPath) return;
 
-    const existing = documents.find((d) => d.filePath === item.outputPath);
+    const existing = documents.find((d) => d.filePath === targetPath);
     if (existing) {
       openTab(existing.id);
       navigate('/viewer');
@@ -60,7 +61,7 @@ export const HistoryPage: React.FC = () => {
       return;
     }
 
-    const outcome = await importTauriPdfPaths([item.outputPath], documents);
+    const outcome = await importTauriPdfPaths([targetPath], documents);
     if (outcome.imported.length > 0) {
       upsertDocuments(outcome.imported);
       openTab(outcome.imported[0].id);
@@ -70,12 +71,18 @@ export const HistoryPage: React.FC = () => {
     }
   };
 
-  const handleShowInFolder = async (outputPath: string) => {
+  const handleOpenPdf = async (item: ProcessingHistoryItem) => {
+    const target = item.outputPath ?? item.outputPaths?.[0];
+    if (!target) return;
+    await openPathInViewer(target);
+  };
+
+  const handleShowInFolder = async (targetPath: string) => {
     try {
-      await revealFileInFolder(outputPath);
+      await revealFileInFolder(targetPath);
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : 'Unable to reveal file in folder.',
+        err instanceof Error ? err.message : 'Unable to reveal location in folder.',
         'info'
       );
     }
@@ -108,7 +115,7 @@ export const HistoryPage: React.FC = () => {
               </span>
             </div>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Audit completed local merge operations, source files, and saved output locations.
+              Audit completed local merge, split, and page organization jobs along with saved output locations.
             </p>
           </div>
         </div>
@@ -140,98 +147,174 @@ export const HistoryPage: React.FC = () => {
               No operations match this filter
             </p>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Completed local PDF merge jobs are recorded here automatically.
+              Completed local Merge, Split, and Organize jobs are recorded here automatically.
             </p>
           </div>
         ) : (
           <div className="divide-y divide-[var(--border-subtle)]">
-            {filteredHistory.map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-col justify-between gap-3 px-5 py-4 lg:flex-row lg:items-center"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="text-sm font-semibold text-[var(--text-primary)]">
-                      {item.operation}
-                    </span>
-                    <span className="text-xs text-[var(--text-muted)]">·</span>
-                    <span className="truncate font-mono-tabular text-xs text-[var(--text-secondary)]">
-                      {item.outputName}
-                    </span>
-                    {item.isDemoData ? (
-                      <span className="text-[11px] text-[var(--text-muted)]">
-                        · Sample
+            {filteredHistory.map((item) => {
+              const outputPaths = item.outputPaths?.filter(Boolean) ?? [];
+              const hasMultipleOutputs = outputPaths.length > 1;
+              const isExpanded = expandedOutputsId === item.id;
+              const folderTarget = item.outputDirectory ?? item.outputPath ?? outputPaths[0];
+              const openTarget = item.outputPath ?? outputPaths[0];
+
+              return (
+                <div key={item.id} className="px-5 py-4">
+                  <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="text-sm font-semibold text-[var(--text-primary)]">
+                          {item.operation}
+                        </span>
+                        <span className="text-xs text-[var(--text-muted)]">·</span>
+                        <span className="truncate font-mono-tabular text-xs text-[var(--text-secondary)]">
+                          {item.outputName}
+                        </span>
+                        {item.isDemoData ? (
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            · Sample
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-muted)] tabular-nums">
+                        <span>
+                          Input:{' '}
+                          {item.sourceNames.length > 0
+                            ? item.sourceNames.join(', ')
+                            : `${item.sourceCount ?? 0} documents`}
+                        </span>
+                        {typeof item.outputPageCount === 'number' ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {item.outputPageCount}{' '}
+                              {item.outputPageCount === 1 ? 'page' : 'pages'}
+                            </span>
+                          </>
+                        ) : null}
+                        {typeof item.generatedFileCount === 'number' &&
+                        item.generatedFileCount > 1 ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{item.generatedFileCount} PDF files</span>
+                          </>
+                        ) : null}
+                        <span aria-hidden="true">·</span>
+                        <span>{formatShortDate(item.timestamp)}</span>
+                      </div>
+
+                      {item.outputDirectory ? (
+                        <p
+                          title={item.outputDirectory}
+                          className="truncate font-mono-tabular text-[11px] text-[var(--text-muted)]"
+                        >
+                          Output folder: {item.outputDirectory}
+                        </p>
+                      ) : item.outputPath ? (
+                        <p
+                          title={item.outputPath}
+                          className="truncate font-mono-tabular text-[11px] text-[var(--text-muted)]"
+                        >
+                          Saved to: {item.outputPath}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="flex shrink-0 flex-wrap items-center gap-3 text-xs tabular-nums">
+                      <span className="font-mono-tabular text-[var(--text-secondary)]">
+                        {item.sizeDeltaLabel}
                       </span>
-                    ) : null}
+                      <span className="inline-flex items-center gap-1 font-medium text-[var(--success-fg)]">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>{item.status}</span>
+                      </span>
+
+                      <div className="flex items-center gap-1.5 pl-1">
+                        {!item.isDemoData && hasMultipleOutputs ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() =>
+                              setExpandedOutputsId((prev) =>
+                                prev === item.id ? null : item.id
+                              )
+                            }
+                          >
+                            {isExpanded
+                              ? 'Hide Files'
+                              : `Files (${outputPaths.length})`}
+                          </Button>
+                        ) : !item.isDemoData && openTarget ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            leftIcon={<ExternalLink className="h-3.5 w-3.5" />}
+                            onClick={() => void handleOpenPdf(item)}
+                          >
+                            Open PDF
+                          </Button>
+                        ) : null}
+
+                        {!item.isDemoData && folderTarget ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            leftIcon={<FolderSearch className="h-3.5 w-3.5" />}
+                            onClick={() => void handleShowInFolder(folderTarget)}
+                          >
+                            Folder
+                          </Button>
+                        ) : null}
+
+                        <button
+                          type="button"
+                          onClick={() => removeHistoryEntry(item.id)}
+                          title="Remove history entry"
+                          aria-label={`Remove ${item.outputName} from history`}
+                          className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--danger-fg)]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-muted)] tabular-nums">
-                    <span>
-                      Input:{' '}
-                      {item.sourceNames.length > 0
-                        ? item.sourceNames.join(', ')
-                        : `${item.sourceCount ?? 0} documents`}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>{formatShortDate(item.timestamp)}</span>
-                  </div>
-
-                  {item.outputPath ? (
-                    <p
-                      title={item.outputPath}
-                      className="truncate font-mono-tabular text-[11px] text-[var(--text-muted)]"
-                    >
-                      Saved to: {item.outputPath}
-                    </p>
+                  {isExpanded && hasMultipleOutputs ? (
+                    <div className="mt-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        {outputPaths.map((outPath) => {
+                          const fileName =
+                            outPath.split(/[/\\]/).pop() || outPath;
+                          return (
+                            <div
+                              key={outPath}
+                              className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-[var(--bg-card)] px-2.5 py-1.5 text-xs"
+                            >
+                              <span
+                                title={outPath}
+                                className="truncate font-mono-tabular text-[var(--text-secondary)]"
+                              >
+                                {fileName}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void openPathInViewer(outPath)}
+                                className="inline-flex shrink-0 items-center gap-1 font-medium text-[var(--accent-primary)] hover:underline"
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                                <span>Open</span>
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
                   ) : null}
                 </div>
-
-                <div className="flex shrink-0 flex-wrap items-center gap-3 text-xs tabular-nums">
-                  <span className="font-mono-tabular text-[var(--text-secondary)]">
-                    {item.sizeDeltaLabel}
-                  </span>
-                  <span className="inline-flex items-center gap-1 font-medium text-[var(--success-fg)]">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span>{item.status}</span>
-                  </span>
-
-                  <div className="flex items-center gap-1.5 pl-1">
-                    {item.outputPath && !item.isDemoData ? (
-                      <>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          leftIcon={<ExternalLink className="h-3.5 w-3.5" />}
-                          onClick={() => void handleOpenPdf(item)}
-                        >
-                          Open PDF
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          leftIcon={<FolderSearch className="h-3.5 w-3.5" />}
-                          onClick={() =>
-                            void handleShowInFolder(item.outputPath!)
-                          }
-                        >
-                          Folder
-                        </Button>
-                      </>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => removeHistoryEntry(item.id)}
-                      title="Remove history entry"
-                      aria-label={`Remove ${item.outputName} from history`}
-                      className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--danger-fg)]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

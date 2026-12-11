@@ -15,11 +15,22 @@ use commands::merge_commands::{
     cancel_merge_operation, get_merge_preview_info, get_pdf_page_count, merge_pdfs,
     show_in_folder, validate_merge_sources, validate_output_pdf, MergeCancelState,
 };
+use commands::organize_commands::{
+    cancel_organize_operation, delete_pdf_pages, duplicate_pdf_pages, get_pdf_page_rotations,
+    organize_pdf_pages, rotate_pdf_pages, OrganizeCancelState,
+};
+use commands::split_commands::{
+    cancel_split_operation, extract_pdf_pages, split_pdf_by_interval, split_pdf_by_ranges,
+    split_pdf_equal_groups, split_pdf_every_page, validate_generated_pdfs,
+    validate_split_configuration, SplitCancelState,
+};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(MergeCancelState::default())
+        .manage(SplitCancelState::default())
+        .manage(OrganizeCancelState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![
@@ -40,7 +51,21 @@ pub fn run() {
             cancel_merge_operation,
             get_pdf_page_count,
             validate_output_pdf,
-            show_in_folder
+            show_in_folder,
+            extract_pdf_pages,
+            split_pdf_by_ranges,
+            split_pdf_every_page,
+            split_pdf_by_interval,
+            split_pdf_equal_groups,
+            validate_split_configuration,
+            validate_generated_pdfs,
+            cancel_split_operation,
+            organize_pdf_pages,
+            rotate_pdf_pages,
+            delete_pdf_pages,
+            duplicate_pdf_pages,
+            get_pdf_page_rotations,
+            cancel_organize_operation
         ])
         .run(tauri::generate_context!())
         .expect("error while running PDFusion desktop application");

@@ -71,6 +71,9 @@ export interface ProcessingHistoryItem {
   sourceNames: string[];
   outputName: string;
   outputPath?: string;
+  outputDirectory?: string;
+  outputPaths?: string[];
+  generatedFileCount?: number;
   sourceCount?: number;
   outputPageCount?: number;
   outputSizeBytes?: number;

@@ -3,7 +3,27 @@ use std::path::Path;
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
 use crate::models::merge::OutputValidationReport;
+use crate::models::split::{ValidateGeneratedPdfCheck, ValidateGeneratedPdfsResult};
 use crate::utils::validation::validate_pdf_path;
+
+pub fn validate_output_directory(output_dir: &Path) -> Result<(), String> {
+    if !output_dir.exists() {
+        return Err(format!(
+            "Output directory does not exist: {}",
+            output_dir.to_string_lossy()
+        ));
+    }
+
+    let meta = std::fs::metadata(output_dir)
+        .map_err(|e| format!("Cannot inspect output directory: {e}"))?;
+    if !meta.is_dir() {
+        return Err("Selected output destination is not a directory.".to_string());
+    }
+    if meta.permissions().readonly() {
+        return Err("Permission denied: selected output directory is read-only.".to_string());
+    }
+    Ok(())
+}
 
 pub fn validate_output_destination(output_path: &Path, overwrite: bool) -> Result<(), String> {
     let file_name = output_path
@@ -19,21 +39,7 @@ pub fn validate_output_destination(output_path: &Path, overwrite: bool) -> Resul
         .parent()
         .ok_or_else(|| "Output path does not have a parent directory.".to_string())?;
 
-    if !parent.exists() {
-        return Err(format!(
-            "Output directory does not exist: {}",
-            parent.to_string_lossy()
-        ));
-    }
-
-    let parent_meta = std::fs::metadata(parent)
-        .map_err(|e| format!("Cannot inspect output directory: {e}"))?;
-    if !parent_meta.is_dir() {
-        return Err("Output parent path is not a directory.".to_string());
-    }
-    if parent_meta.permissions().readonly() {
-        return Err("Permission denied: output directory is read-only.".to_string());
-    }
+    validate_output_directory(parent)?;
 
     if output_path.exists() && !overwrite {
         return Err(format!(
@@ -73,7 +79,7 @@ pub fn load_validated_lopdf_document(
             })?;
         } else {
             return Err(format!(
-                "PDF '{}' is password-protected. Unlock it before merging.",
+                "PDF '{}' is password-protected. Unlock it before processing.",
                 precheck.file_name
             ));
         }
@@ -125,6 +131,22 @@ pub fn resolve_inherited_attribute(
     None
 }
 
+pub fn normalize_pdf_rotation(degrees: i32) -> i64 {
+    let rem = degrees.rem_euclid(360);
+    match rem {
+        0 | 90 | 180 | 270 => rem as i64,
+        _ => ((rem + 45) / 90 * 90).rem_euclid(360) as i64,
+    }
+}
+
+pub fn extract_effective_page_rotation(doc: &Document, page_id: ObjectId) -> i64 {
+    match resolve_inherited_attribute(doc, page_id, b"Rotate") {
+        Some(Object::Integer(val)) => normalize_pdf_rotation(val as i32),
+        Some(Object::Real(val)) => normalize_pdf_rotation(val.round() as i32),
+        _ => 0,
+    }
+}
+
 pub fn validate_merged_output_file(
     output_path: &Path,
     expected_pages: u32,
@@ -153,7 +175,7 @@ pub fn validate_merged_output_file(
     let actual_pages = pages.len() as u32;
     if actual_pages != expected_pages {
         return Err(format!(
-            "Page count mismatch after merge: expected {expected_pages}, found {actual_pages}."
+            "Page count mismatch after PDF generation: expected {expected_pages}, found {actual_pages}."
         ));
     }
 
@@ -186,3 +208,21 @@ pub fn validate_merged_output_file(
         message: format!("Validated {actual_pages} pages successfully."),
     })
 }
+
+pub fn validate_generated_pdfs_list(
+    checks: &[ValidateGeneratedPdfCheck],
+) -> ValidateGeneratedPdfsResult {
+    let mut errors: Vec<String> = Vec::new();
+    for item in checks {
+        if let Err(err) = validate_merged_output_file(Path::new(&item.file_path), item.expected_pages) {
+            errors.push(format!("{}: {err}", item.file_path));
+        }
+    }
+
+    ValidateGeneratedPdfsResult {
+        valid: errors.is_empty(),
+        checked_count: checks.len() as u32,
+        errors,
+    }
+}
+

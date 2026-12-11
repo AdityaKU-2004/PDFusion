@@ -12,10 +12,12 @@ export interface RenderPageHandle {
 export function renderPdfPageToCanvas(
   page: PDFPageProxy,
   canvas: HTMLCanvasElement,
-  scale: number
+  scale: number,
+  additionalRotation = 0
 ): RenderPageHandle {
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-  const viewport = page.getViewport({ scale });
+  const effectiveRotation = (((page.rotate || 0) + additionalRotation) % 360 + 360) % 360;
+  const viewport = page.getViewport({ scale, rotation: effectiveRotation });
 
   canvas.width = Math.max(1, Math.floor(viewport.width * dpr));
   canvas.height = Math.max(1, Math.floor(viewport.height * dpr));

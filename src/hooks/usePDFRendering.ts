@@ -15,7 +15,8 @@ export function usePDFRendering(
   pdfDoc: PDFDocumentProxy | null,
   pageNumber: number,
   scale: number,
-  canvasRef: RefObject<HTMLCanvasElement | null>
+  canvasRef: RefObject<HTMLCanvasElement | null>,
+  additionalRotation = 0
 ): UsePdfRenderingResult {
   const [rendering, setRendering] = useState(false);
   const [renderError, setRenderError] = useState<string | null>(null);
@@ -45,13 +46,23 @@ export function usePDFRendering(
           return;
         }
         activePage = page;
-        const baseViewport = page.getViewport({ scale: 1 });
+        const effectiveRotation =
+          (((page.rotate || 0) + additionalRotation) % 360 + 360) % 360;
+        const baseViewport = page.getViewport({
+          scale: 1,
+          rotation: effectiveRotation,
+        });
         setPageDimensions({
           width: baseViewport.width,
           height: baseViewport.height,
         });
 
-        activeRender = renderPdfPageToCanvas(page, canvas, scale);
+        activeRender = renderPdfPageToCanvas(
+          page,
+          canvas,
+          scale,
+          additionalRotation
+        );
         return activeRender.promise;
       })
       .then(() => {
@@ -74,7 +85,7 @@ export function usePDFRendering(
       activeRender?.cancel();
       activePage?.cleanup();
     };
-  }, [pdfDoc, pageNumber, scale, canvasRef]);
+  }, [pdfDoc, pageNumber, scale, canvasRef, additionalRotation]);
 
   return { rendering, renderError, pageDimensions };
 }

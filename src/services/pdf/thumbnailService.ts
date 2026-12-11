@@ -2,6 +2,7 @@ import {
   RenderingCancelledException,
   type PDFDocumentProxy,
 } from 'pdfjs-dist';
+import type { RotationAngle } from '@/src/types';
 
 export interface ThumbnailRenderResult {
   dataUrl: string;
@@ -12,7 +13,8 @@ export async function renderPageThumbnailToCanvas(
   pageNumber: number,
   canvas: HTMLCanvasElement,
   targetWidth = 156,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  additionalRotation = 0
 ): Promise<void> {
   if (signal?.aborted) return;
 
@@ -22,10 +24,15 @@ export async function renderPageThumbnailToCanvas(
     return;
   }
 
-  const baseViewport = page.getViewport({ scale: 1 });
+  const effectiveRotation =
+    (((page.rotate || 0) + additionalRotation) % 360 + 360) % 360;
+  const baseViewport = page.getViewport({
+    scale: 1,
+    rotation: effectiveRotation,
+  });
   const scale = targetWidth / Math.max(1, baseViewport.width);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const viewport = page.getViewport({ scale });
+  const viewport = page.getViewport({ scale, rotation: effectiveRotation });
 
   canvas.width = Math.max(1, Math.floor(viewport.width * dpr));
   canvas.height = Math.max(1, Math.floor(viewport.height * dpr));
@@ -67,6 +74,24 @@ export async function renderPageThumbnailToCanvas(
     signal?.removeEventListener('abort', abortListener);
     page.cleanup();
   }
+}
+
+export async function extractPageBaseRotations(
+  pdfDoc: PDFDocumentProxy
+): Promise<Record<number, RotationAngle>> {
+  const result: Record<number, RotationAngle> = {};
+  for (let p = 1; p <= pdfDoc.numPages; p++) {
+    try {
+      const page = await pdfDoc.getPage(p);
+      const norm = (((page.rotate || 0) % 360) + 360) % 360;
+      result[p] =
+        norm === 90 || norm === 180 || norm === 270 ? norm : 0;
+      page.cleanup();
+    } catch {
+      result[p] = 0;
+    }
+  }
+  return result;
 }
 
 export async function generateCoverThumbnailDataUrl(
