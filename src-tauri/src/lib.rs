@@ -19,6 +19,11 @@ use commands::organize_commands::{
     cancel_organize_operation, delete_pdf_pages, duplicate_pdf_pages, get_pdf_page_rotations,
     organize_pdf_pages, rotate_pdf_pages, OrganizeCancelState,
 };
+use commands::redaction_commands::{
+    apply_pdf_redactions, cancel_redaction_operation, get_pdf_text_positions,
+    get_redaction_preview_info, prepare_redaction, search_pdf_text, validate_redaction_regions,
+    verify_redacted_pdf, RedactionCancelState,
+};
 use commands::split_commands::{
     cancel_split_operation, extract_pdf_pages, split_pdf_by_interval, split_pdf_by_ranges,
     split_pdf_equal_groups, split_pdf_every_page, validate_generated_pdfs,
@@ -31,6 +36,7 @@ pub fn run() {
         .manage(MergeCancelState::default())
         .manage(SplitCancelState::default())
         .manage(OrganizeCancelState::default())
+        .manage(RedactionCancelState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![
@@ -65,7 +71,15 @@ pub fn run() {
             delete_pdf_pages,
             duplicate_pdf_pages,
             get_pdf_page_rotations,
-            cancel_organize_operation
+            cancel_organize_operation,
+            get_pdf_text_positions,
+            search_pdf_text,
+            prepare_redaction,
+            validate_redaction_regions,
+            apply_pdf_redactions,
+            verify_redacted_pdf,
+            get_redaction_preview_info,
+            cancel_redaction_operation
         ])
         .run(tauri::generate_context!())
         .expect("error while running PDFusion desktop application");

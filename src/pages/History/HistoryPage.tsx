@@ -115,7 +115,7 @@ export const HistoryPage: React.FC = () => {
               </span>
             </div>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Audit completed local merge, split, and page organization jobs along with saved output locations.
+              Audit completed local merge, split, page organization, and redaction jobs along with saved output locations.
             </p>
           </div>
         </div>
@@ -147,7 +147,7 @@ export const HistoryPage: React.FC = () => {
               No operations match this filter
             </p>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Completed local Merge, Split, and Organize jobs are recorded here automatically.
+              Completed local Merge, Split, Organize, and Redaction jobs are recorded here automatically.
             </p>
           </div>
         ) : (
@@ -199,6 +199,33 @@ export const HistoryPage: React.FC = () => {
                           <>
                             <span aria-hidden="true">·</span>
                             <span>{item.generatedFileCount} PDF files</span>
+                          </>
+                        ) : null}
+                        {typeof item.redactedRegionCount === 'number' ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {item.redactedRegionCount}{' '}
+                              {item.redactedRegionCount === 1
+                                ? 'region redacted'
+                                : 'regions redacted'}
+                            </span>
+                          </>
+                        ) : null}
+                        {typeof item.rasterizedUsed === 'boolean' ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {item.rasterizedUsed ? 'Rasterized' : 'Native'}
+                            </span>
+                          </>
+                        ) : null}
+                        {item.verificationPassed ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[var(--success-fg)]">
+                              Verified
+                            </span>
                           </>
                         ) : null}
                         <span aria-hidden="true">·</span>

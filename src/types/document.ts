@@ -67,7 +67,8 @@ export interface ProcessingHistoryItem {
     | 'Compress PDF'
     | 'Remove Metadata'
     | 'Organize Pages'
-    | 'Flatten PDF';
+    | 'Flatten PDF'
+    | 'Redaction';
   sourceNames: string[];
   outputName: string;
   outputPath?: string;
@@ -77,6 +78,9 @@ export interface ProcessingHistoryItem {
   sourceCount?: number;
   outputPageCount?: number;
   outputSizeBytes?: number;
+  redactedRegionCount?: number;
+  rasterizedUsed?: boolean;
+  verificationPassed?: boolean;
   timestamp: string;
   status: 'Completed' | 'Canceled';
   sizeDeltaLabel: string;

@@ -175,3 +175,41 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Scoped PDF.js TextLayer positioning & transparent selection surface for Text Redaction */
+.pdfusion-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 2;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.pdfusion-text-layer span,
+.pdfusion-text-layer br {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.pdfusion-text-layer ::selection {
+  background: rgba(220, 38, 38, 0.3);
+  color: transparent;
+}
+
+.pdfusion-text-layer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
