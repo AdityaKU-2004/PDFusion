@@ -5,6 +5,7 @@ import {
   ExternalLink,
   FolderSearch,
   History,
+  Minimize2,
   Trash2,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -12,9 +13,14 @@ import { Button } from '@/src/components/ui/Button';
 import { importTauriPdfPaths } from '@/src/services/document/documentService';
 import { revealFileInFolder } from '@/src/services/pdf/mergeService';
 import { isTauriRuntime } from '@/src/services/tauriBridge';
-import { useDocumentsStore, useUIStore, useViewerStore } from '@/src/stores';
+import {
+  useCompressionStore,
+  useDocumentsStore,
+  useUIStore,
+  useViewerStore,
+} from '@/src/stores';
 import type { ProcessingHistoryItem } from '@/src/types';
-import { formatShortDate } from '@/src/utils/format';
+import { formatFileSize, formatShortDate } from '@/src/utils/format';
 
 export const HistoryPage: React.FC = () => {
   const navigate = useNavigate();
@@ -22,6 +28,7 @@ export const HistoryPage: React.FC = () => {
   const documents = useDocumentsStore((s) => s.documents);
   const upsertDocuments = useDocumentsStore((s) => s.upsertDocuments);
   const removeHistoryEntry = useDocumentsStore((s) => s.removeHistoryEntry);
+  const addCompressionFiles = useCompressionStore((s) => s.addFiles);
   const openTab = useViewerStore((s) => s.openTab);
   const showToast = useUIStore((s) => s.showToast);
 
@@ -88,6 +95,35 @@ export const HistoryPage: React.FC = () => {
     }
   };
 
+  const handleCompressAgain = async (item: ProcessingHistoryItem) => {
+    const srcPath = item.sourcePath;
+    if (!srcPath) {
+      navigate('/compress');
+      return;
+    }
+
+    const existing = documents.find((d) => d.filePath === srcPath);
+    if (existing) {
+      addCompressionFiles([existing]);
+      navigate('/compress');
+      return;
+    }
+
+    if (!isTauriRuntime()) {
+      navigate('/compress');
+      return;
+    }
+
+    const outcome = await importTauriPdfPaths([srcPath], documents);
+    if (outcome.imported.length > 0) {
+      upsertDocuments(outcome.imported);
+      addCompressionFiles(outcome.imported);
+      navigate('/compress');
+    } else if (outcome.errors.length > 0) {
+      showToast(outcome.errors[0].reason, 'info');
+    }
+  };
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="space-y-2">
@@ -115,7 +151,7 @@ export const HistoryPage: React.FC = () => {
               </span>
             </div>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Audit completed local merge, split, page organization, and redaction jobs along with saved output locations.
+              Audit completed local merge, split, page organization, redaction, and compression jobs along with saved output locations.
             </p>
           </div>
         </div>
@@ -147,7 +183,7 @@ export const HistoryPage: React.FC = () => {
               No operations match this filter
             </p>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Completed local Merge, Split, Organize, and Redaction jobs are recorded here automatically.
+              Completed local Merge, Split, Organize, Redaction, and Compress PDF jobs are recorded here automatically.
             </p>
           </div>
         ) : (
@@ -228,6 +264,30 @@ export const HistoryPage: React.FC = () => {
                             </span>
                           </>
                         ) : null}
+                        {item.compressionPreset ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{item.compressionPreset}</span>
+                          </>
+                        ) : null}
+                        {typeof item.originalSizeBytes === 'number' &&
+                        typeof item.compressedSizeBytes === 'number' ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono-tabular">
+                              {formatFileSize(item.originalSizeBytes)} →{' '}
+                              {formatFileSize(item.compressedSizeBytes)}
+                            </span>
+                          </>
+                        ) : null}
+                        {typeof item.durationMs === 'number' ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono-tabular">
+                              {(item.durationMs / 1000).toFixed(2)}s
+                            </span>
+                          </>
+                        ) : null}
                         <span aria-hidden="true">·</span>
                         <span>{formatShortDate(item.timestamp)}</span>
                       </div>
@@ -280,8 +340,32 @@ export const HistoryPage: React.FC = () => {
                             leftIcon={<ExternalLink className="h-3.5 w-3.5" />}
                             onClick={() => void handleOpenPdf(item)}
                           >
-                            Open PDF
+                            {item.operation === 'Compress PDF'
+                              ? 'Open Output'
+                              : 'Open PDF'}
                           </Button>
+                        ) : null}
+
+                        {!item.isDemoData &&
+                        item.operation === 'Compress PDF' &&
+                        item.sourcePath ? (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => void openPathInViewer(item.sourcePath!)}
+                            >
+                              Open Original
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              leftIcon={<Minimize2 className="h-3.5 w-3.5" />}
+                              onClick={() => void handleCompressAgain(item)}
+                            >
+                              Compress Again
+                            </Button>
+                          </>
                         ) : null}
 
                         {!item.isDemoData && folderTarget ? (

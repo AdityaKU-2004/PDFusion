@@ -4,6 +4,12 @@ pub mod services;
 pub mod utils;
 
 use commands::app_commands::{get_app_info, get_default_export_dir};
+use commands::compression_commands::{
+    cancel_compression, check_ghostscript, compress_multiple_pdfs, compress_pdf,
+    discard_compressed_file, export_compressed_copy, get_compression_info,
+    get_compression_presets, get_compression_progress, validate_compressed_pdf,
+    CompressionCancelState,
+};
 use commands::document_commands::{
     get_recent_documents, remove_recent_document, save_recent_document,
 };
@@ -37,6 +43,7 @@ pub fn run() {
         .manage(SplitCancelState::default())
         .manage(OrganizeCancelState::default())
         .manage(RedactionCancelState::default())
+        .manage(CompressionCancelState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![
@@ -79,7 +86,17 @@ pub fn run() {
             apply_pdf_redactions,
             verify_redacted_pdf,
             get_redaction_preview_info,
-            cancel_redaction_operation
+            cancel_redaction_operation,
+            check_ghostscript,
+            get_compression_info,
+            get_compression_presets,
+            compress_pdf,
+            compress_multiple_pdfs,
+            cancel_compression,
+            validate_compressed_pdf,
+            get_compression_progress,
+            discard_compressed_file,
+            export_compressed_copy
         ])
         .run(tauri::generate_context!())
         .expect("error while running PDFusion desktop application");

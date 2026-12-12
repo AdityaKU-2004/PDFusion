@@ -1,3 +1,4 @@
+export * from './compression';
 export * from './document';
 export * from './merge';
 export * from './navigation';

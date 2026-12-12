@@ -1,4 +1,5 @@
 pub mod app_info;
+pub mod compression;
 pub mod document;
 pub mod export;
 pub mod merge;

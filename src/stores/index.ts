@@ -6,5 +6,6 @@ export { useMergeStore } from './useMergeStore';
 export { useSplitStore } from './useSplitStore';
 export { useOrganizeStore, normalizeRotation } from './useOrganizeStore';
 export { useRedactionStore } from './useRedactionStore';
+export { useCompressionStore } from './useCompressionStore';
 export { useViewerStore, MIN_ZOOM_SCALE, MAX_ZOOM_SCALE } from './useViewerStore';
 export { useUIStore } from './useUIStore';

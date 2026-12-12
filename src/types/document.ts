@@ -81,6 +81,13 @@ export interface ProcessingHistoryItem {
   redactedRegionCount?: number;
   rasterizedUsed?: boolean;
   verificationPassed?: boolean;
+  sourcePath?: string;
+  originalSizeBytes?: number;
+  compressedSizeBytes?: number;
+  spaceSavedBytes?: number;
+  compressionPercent?: number;
+  compressionPreset?: string;
+  durationMs?: number;
   timestamp: string;
   status: 'Completed' | 'Canceled';
   sizeDeltaLabel: string;
