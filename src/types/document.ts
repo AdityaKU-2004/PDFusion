@@ -65,7 +65,9 @@ export interface ProcessingHistoryItem {
     | 'Merge PDF'
     | 'Split PDF'
     | 'Compress PDF'
+    | 'Edit Metadata'
     | 'Remove Metadata'
+    | 'Sanitize PDF'
     | 'Organize Pages'
     | 'Flatten PDF'
     | 'Redaction';
@@ -87,6 +89,9 @@ export interface ProcessingHistoryItem {
   spaceSavedBytes?: number;
   compressionPercent?: number;
   compressionPreset?: string;
+  fieldsModified?: string[];
+  removalOptionsSummary?: string[];
+  securitySummary?: string;
   durationMs?: number;
   timestamp: string;
   status: 'Completed' | 'Canceled';

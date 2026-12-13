@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   ExternalLink,
+  FileCode2,
   FolderSearch,
   History,
   Minimize2,
@@ -16,6 +17,7 @@ import { isTauriRuntime } from '@/src/services/tauriBridge';
 import {
   useCompressionStore,
   useDocumentsStore,
+  useMetadataStore,
   useUIStore,
   useViewerStore,
 } from '@/src/stores';
@@ -29,6 +31,8 @@ export const HistoryPage: React.FC = () => {
   const upsertDocuments = useDocumentsStore((s) => s.upsertDocuments);
   const removeHistoryEntry = useDocumentsStore((s) => s.removeHistoryEntry);
   const addCompressionFiles = useCompressionStore((s) => s.addFiles);
+  const selectMetadataDocument = useMetadataStore((s) => s.selectDocument);
+  const setMetadataActiveTab = useMetadataStore((s) => s.setActiveTab);
   const openTab = useViewerStore((s) => s.openTab);
   const showToast = useUIStore((s) => s.showToast);
 
@@ -124,6 +128,45 @@ export const HistoryPage: React.FC = () => {
     }
   };
 
+  const handleRepeatMetadata = async (item: ProcessingHistoryItem) => {
+    const targetTab =
+      item.operation === 'Edit Metadata'
+        ? 'edit'
+        : item.operation === 'Remove Metadata' ||
+            item.operation === 'Sanitize PDF'
+          ? 'remove'
+          : 'metadata';
+
+    setMetadataActiveTab(targetTab);
+
+    const srcPath = item.sourcePath;
+    if (!srcPath) {
+      navigate('/metadata');
+      return;
+    }
+
+    const existing = documents.find((d) => d.filePath === srcPath);
+    if (existing) {
+      selectMetadataDocument(existing);
+      navigate('/metadata');
+      return;
+    }
+
+    if (!isTauriRuntime()) {
+      navigate('/metadata');
+      return;
+    }
+
+    const outcome = await importTauriPdfPaths([srcPath], documents);
+    if (outcome.imported.length > 0) {
+      upsertDocuments(outcome.imported);
+      selectMetadataDocument(outcome.imported[0]);
+      navigate('/metadata');
+    } else if (outcome.errors.length > 0) {
+      showToast(outcome.errors[0].reason, 'info');
+    }
+  };
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="space-y-2">
@@ -151,7 +194,7 @@ export const HistoryPage: React.FC = () => {
               </span>
             </div>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Audit completed local merge, split, page organization, redaction, and compression jobs along with saved output locations.
+              Audit completed local merge, split, page organization, redaction, compression, and metadata jobs along with saved output locations.
             </p>
           </div>
         </div>
@@ -280,6 +323,29 @@ export const HistoryPage: React.FC = () => {
                             </span>
                           </>
                         ) : null}
+                        {item.fieldsModified && item.fieldsModified.length > 0 ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              Fields: {item.fieldsModified.join(', ')}
+                            </span>
+                          </>
+                        ) : null}
+                        {item.removalOptionsSummary &&
+                        item.removalOptionsSummary.length > 0 ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              Removed: {item.removalOptionsSummary.join(', ')}
+                            </span>
+                          </>
+                        ) : null}
+                        {item.securitySummary ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{item.securitySummary}</span>
+                          </>
+                        ) : null}
                         {typeof item.durationMs === 'number' ? (
                           <>
                             <span aria-hidden="true">·</span>
@@ -340,7 +406,10 @@ export const HistoryPage: React.FC = () => {
                             leftIcon={<ExternalLink className="h-3.5 w-3.5" />}
                             onClick={() => void handleOpenPdf(item)}
                           >
-                            {item.operation === 'Compress PDF'
+                            {item.operation === 'Compress PDF' ||
+                            item.operation === 'Edit Metadata' ||
+                            item.operation === 'Remove Metadata' ||
+                            item.operation === 'Sanitize PDF'
                               ? 'Open Output'
                               : 'Open PDF'}
                           </Button>
@@ -364,6 +433,30 @@ export const HistoryPage: React.FC = () => {
                               onClick={() => void handleCompressAgain(item)}
                             >
                               Compress Again
+                            </Button>
+                          </>
+                        ) : null}
+
+                        {!item.isDemoData &&
+                        (item.operation === 'Edit Metadata' ||
+                          item.operation === 'Remove Metadata' ||
+                          item.operation === 'Sanitize PDF') &&
+                        item.sourcePath ? (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => void openPathInViewer(item.sourcePath!)}
+                            >
+                              Open Original
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              leftIcon={<FileCode2 className="h-3.5 w-3.5" />}
+                              onClick={() => void handleRepeatMetadata(item)}
+                            >
+                              Repeat Operation
                             </Button>
                           </>
                         ) : null}

@@ -7,5 +7,6 @@ export { useSplitStore } from './useSplitStore';
 export { useOrganizeStore, normalizeRotation } from './useOrganizeStore';
 export { useRedactionStore } from './useRedactionStore';
 export { useCompressionStore } from './useCompressionStore';
+export { useMetadataStore } from './useMetadataStore';
 export { useViewerStore, MIN_ZOOM_SCALE, MAX_ZOOM_SCALE } from './useViewerStore';
 export { useUIStore } from './useUIStore';

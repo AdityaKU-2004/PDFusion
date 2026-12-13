@@ -1,6 +1,7 @@
 export * from './compression';
 export * from './document';
 export * from './merge';
+export * from './metadata';
 export * from './navigation';
 export * from './organize';
 export * from './pdf';

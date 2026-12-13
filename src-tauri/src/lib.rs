@@ -21,6 +21,12 @@ use commands::merge_commands::{
     cancel_merge_operation, get_merge_preview_info, get_pdf_page_count, merge_pdfs,
     show_in_folder, validate_merge_sources, validate_output_pdf, MergeCancelState,
 };
+use commands::metadata_commands::{
+    cancel_sanitization, get_metadata_removal_preview, get_pdf_metadata, get_pdf_xmp_metadata,
+    inspect_pdf_attachments, inspect_pdf_encryption, inspect_pdf_permissions,
+    inspect_pdf_security, inspect_pdf_signatures, remove_pdf_metadata, sanitize_pdf,
+    update_pdf_metadata, validate_sanitized_pdf, MetadataCancelState,
+};
 use commands::organize_commands::{
     cancel_organize_operation, delete_pdf_pages, duplicate_pdf_pages, get_pdf_page_rotations,
     organize_pdf_pages, rotate_pdf_pages, OrganizeCancelState,
@@ -44,6 +50,7 @@ pub fn run() {
         .manage(OrganizeCancelState::default())
         .manage(RedactionCancelState::default())
         .manage(CompressionCancelState::default())
+        .manage(MetadataCancelState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![
@@ -96,7 +103,20 @@ pub fn run() {
             validate_compressed_pdf,
             get_compression_progress,
             discard_compressed_file,
-            export_compressed_copy
+            export_compressed_copy,
+            get_pdf_metadata,
+            get_pdf_xmp_metadata,
+            update_pdf_metadata,
+            remove_pdf_metadata,
+            get_metadata_removal_preview,
+            inspect_pdf_security,
+            inspect_pdf_encryption,
+            inspect_pdf_permissions,
+            inspect_pdf_signatures,
+            inspect_pdf_attachments,
+            sanitize_pdf,
+            validate_sanitized_pdf,
+            cancel_sanitization
         ])
         .run(tauri::generate_context!())
         .expect("error while running PDFusion desktop application");
