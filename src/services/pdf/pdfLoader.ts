@@ -17,6 +17,37 @@ import type { PdfDocumentRecord } from '@/src/types';
 GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
 
 const RANGE_CHUNK_SIZE = 65_536; // 64 KB chunks for streaming large PDFs
+export const LARGE_PDF_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+export const LARGE_PDF_PAGE_THRESHOLD = 250;
+
+export interface LargePdfAssessment {
+  isLarge: boolean;
+  reasons: string[];
+  advisory: string | null;
+}
+
+export function assessLargePdfWarning(
+  sizeBytes: number,
+  pageCount: number
+): LargePdfAssessment {
+  const reasons: string[] = [];
+  if (sizeBytes > LARGE_PDF_SIZE_BYTES) {
+    reasons.push(
+      `file size is ${(sizeBytes / (1024 * 1024)).toFixed(1)} MB (> 50 MB)`
+    );
+  }
+  if (pageCount > LARGE_PDF_PAGE_THRESHOLD) {
+    reasons.push(`document has ${pageCount} pages (> 250 pages)`);
+  }
+  if (reasons.length === 0) {
+    return { isLarge: false, reasons: [], advisory: null };
+  }
+  return {
+    isLarge: true,
+    reasons,
+    advisory: `Large PDF (${reasons.join(' and ')}): thumbnails render lazily on scroll; heavy operations run locally in background workers.`,
+  };
+}
 
 /**
  * Session-only in-memory storage for browser-imported File handles and active PDF.js proxies.

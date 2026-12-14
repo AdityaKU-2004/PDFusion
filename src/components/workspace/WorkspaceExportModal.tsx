@@ -10,6 +10,11 @@ import {
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Switch } from '@/src/components/ui/Switch';
+import {
+  recordDirectToolExportFailure,
+  recordDirectToolExportSuccess,
+  validatePdfOutputBackend,
+} from '@/src/services/pdf/exportManagerService';
 import { revealFileInFolder } from '@/src/services/pdf/mergeService';
 import {
   buildBackendPageInputs,
@@ -23,7 +28,10 @@ import {
 } from '@/src/services/pdf/workspaceService';
 import { isTauriRuntime } from '@/src/services/tauriBridge';
 import {
+  sanitizeOutputFileName,
   useDocumentsStore,
+  useExportStore,
+  useNotificationStore,
   usePreferencesStore,
   useUIStore,
   useWorkspaceStore,
@@ -55,6 +63,9 @@ export const WorkspaceExportModal: React.FC<WorkspaceExportModalProps> = ({
     (s) => s.defaultExportDirectory
   );
   const addHistoryEntry = useDocumentsStore((s) => s.addHistoryEntry);
+  const enqueueExportJob = useExportStore((s) => s.enqueueExportJob);
+  const setManagerOpen = useExportStore((s) => s.setManagerOpen);
+  const notify = useNotificationStore((s) => s.notify);
   const showToast = useUIStore((s) => s.showToast);
 
   const processingStatus = useWorkspaceStore((s) => s.processingStatus);
@@ -227,6 +238,15 @@ export const WorkspaceExportModal: React.FC<WorkspaceExportModalProps> = ({
           overwrite,
           (evt) => updateWorkspaceProgress(evt)
         );
+        const firstBulk = summary.outputs[0];
+        const bulkRep = firstBulk
+          ? await validatePdfOutputBackend({
+              outputPath: firstBulk.outputPath,
+              operationType: 'workspace_export',
+              expectedPageCount: firstBulk.pageCount,
+            })
+          : null;
+
         completeWorkspaceExport(summary);
 
         addHistoryEntry({
@@ -240,11 +260,26 @@ export const WorkspaceExportModal: React.FC<WorkspaceExportModalProps> = ({
           sourceCount: summary.sourceDocumentCount,
           outputPageCount: summary.totalPages,
           outputSizeBytes: summary.totalSizeBytes,
-          verificationPassed: summary.verified,
+          verificationPassed: summary.verified && (bulkRep ? bulkRep.valid : true),
           timestamp: new Date().toISOString(),
           status: 'Completed',
           sizeDeltaLabel: `${summary.outputs.length} files · ${summary.totalPages} pages · ${formatFileSize(summary.totalSizeBytes)}`,
           isDemoData: false,
+        });
+
+        recordDirectToolExportSuccess({
+          operation: 'workspace_export',
+          sourceNames: targetDocs.map((d) => d.customLabel ?? d.name),
+          sourcePaths: targetDocs.map((d) => d.filePath),
+          outputFileName: `${summary.outputs.length} workspace PDFs`,
+          outputDirectory: summary.outputDirectory,
+          outputPath: firstBulk?.outputPath ?? summary.outputDirectory,
+          outputPaths: summary.outputPaths,
+          pageCount: summary.totalPages,
+          sizeBytes: summary.totalSizeBytes,
+          verified: summary.verified && (bulkRep ? bulkRep.valid : true),
+          warnings: [...summary.warnings, ...(bulkRep?.warnings ?? [])],
+          validationReport: bulkRep,
         });
 
         showToast(
@@ -257,6 +292,15 @@ export const WorkspaceExportModal: React.FC<WorkspaceExportModalProps> = ({
           msg.toLowerCase().includes('cancel') ? 'cancelled' : 'error',
           msg
         );
+        recordDirectToolExportFailure({
+          operation: 'workspace_export',
+          sourceNames: targetDocs.map((d) => d.customLabel ?? d.name),
+          sourcePaths: targetDocs.map((d) => d.filePath),
+          outputFileName: 'Workspace Bulk Export',
+          outputDirectory: destDir,
+          outputPath: destDir,
+          error: err,
+        });
       }
       return;
     }
@@ -307,12 +351,27 @@ export const WorkspaceExportModal: React.FC<WorkspaceExportModalProps> = ({
               (evt) => updateWorkspaceProgress(evt)
             );
 
-      completeWorkspaceExport(summary);
-
       const firstOut = summary.outputs[0];
       const uniqueSources = Array.from(
         new Set(pagesToExport.map((p) => p.sourceFileName))
       );
+      const uniqueSourcePaths = Array.from(
+        new Set(
+          pagesToExport
+            .map((p) => allDocs.find((d) => d.id === p.sourceDocumentId)?.filePath)
+            .filter((v): v is string => Boolean(v))
+        )
+      );
+
+      const singleRep = firstOut
+        ? await validatePdfOutputBackend({
+            outputPath: firstOut.outputPath,
+            operationType: 'workspace_export',
+            expectedPageCount: firstOut.pageCount,
+          })
+        : null;
+
+      completeWorkspaceExport(summary);
 
       addHistoryEntry({
         id: `ws-exp-${Date.now()}`,
@@ -326,11 +385,26 @@ export const WorkspaceExportModal: React.FC<WorkspaceExportModalProps> = ({
         sourceCount: summary.sourceDocumentCount,
         outputPageCount: summary.totalPages,
         outputSizeBytes: summary.totalSizeBytes,
-        verificationPassed: summary.verified,
+        verificationPassed: summary.verified && (singleRep ? singleRep.valid : true),
         timestamp: new Date().toISOString(),
         status: 'Completed',
         sizeDeltaLabel: `${summary.totalPages} pages · ${formatFileSize(summary.totalSizeBytes)}`,
         isDemoData: false,
+      });
+
+      recordDirectToolExportSuccess({
+        operation: 'workspace_export',
+        sourceNames: uniqueSources,
+        sourcePaths: uniqueSourcePaths,
+        outputFileName: firstOut?.outputFileName ?? fileName,
+        outputDirectory: summary.outputDirectory,
+        outputPath: firstOut?.outputPath ?? finalPath,
+        outputPaths: summary.outputPaths,
+        pageCount: summary.totalPages,
+        sizeBytes: summary.totalSizeBytes,
+        verified: summary.verified && (singleRep ? singleRep.valid : true),
+        warnings: [...summary.warnings, ...(singleRep?.warnings ?? [])],
+        validationReport: singleRep,
       });
 
       showToast(
@@ -349,7 +423,115 @@ export const WorkspaceExportModal: React.FC<WorkspaceExportModalProps> = ({
         msg.toLowerCase().includes('cancel') ? 'cancelled' : 'error',
         msg
       );
+      recordDirectToolExportFailure({
+        operation: 'workspace_export',
+        sourceNames: Array.from(
+          new Set(pagesToExport.map((p) => p.sourceFileName))
+        ),
+        sourcePaths: allDocs.map((d) => d.filePath),
+        outputFileName: fileName,
+        outputDirectory,
+        outputPath: finalPath,
+        error: err,
+      });
     }
+  };
+
+  const handleQueueWorkspaceExport = () => {
+    if (scope === 'all-modified' || pagesToExport.length === 0) return;
+    const cleanName = sanitizeOutputFileName(fileName || 'Workspace_Export.pdf');
+    const dir = (outputDirectory || defaultExportDirectory).replace(/\/+$/, '');
+    const queuedPath = outputPath.trim() || `${dir}/${cleanName}`;
+    const pagesSnap = [...pagesToExport];
+    const docsSnap = [...allDocs];
+    const scopeSnap = scope;
+    const overwriteSnap = overwrite;
+    const uniqueSources = Array.from(
+      new Set(pagesSnap.map((p) => p.sourceFileName))
+    );
+
+    enqueueExportJob({
+      operation: 'workspace_export',
+      sourceNames: uniqueSources,
+      sourcePaths: docsSnap.map((d) => d.filePath),
+      outputFileName: cleanName,
+      outputDirectory: dir,
+      outputPath: queuedPath,
+      executor: async (job, { reportProgress }) => {
+        const backendPages = buildBackendPageInputs(pagesSnap, docsSnap);
+        const summary =
+          scopeSnap === 'selected-pages' || scopeSnap === 'extract-pages'
+            ? await executeExportWorkspacePages(
+                backendPages,
+                job.outputPath,
+                overwriteSnap,
+                (evt) =>
+                  reportProgress({
+                    stage: evt.stage,
+                    percent: evt.percent,
+                    indeterminate: false,
+                    message: evt.message,
+                  })
+              )
+            : await executeApplyWorkspaceOperations(
+                backendPages,
+                job.outputPath,
+                overwriteSnap,
+                (evt) =>
+                  reportProgress({
+                    stage: evt.stage,
+                    percent: evt.percent,
+                    indeterminate: false,
+                    message: evt.message,
+                  })
+              );
+        const firstOut = summary.outputs[0];
+        const rep = firstOut
+          ? await validatePdfOutputBackend({
+              outputPath: firstOut.outputPath,
+              operationType: 'workspace_export',
+              expectedPageCount: firstOut.pageCount,
+            })
+          : undefined;
+        addHistoryEntry({
+          id: `ws-q-${Date.now()}`,
+          operation: 'Workspace Export',
+          sourceNames: uniqueSources,
+          outputName: firstOut?.outputFileName ?? cleanName,
+          outputPath: firstOut?.outputPath,
+          outputDirectory: summary.outputDirectory,
+          outputPaths: summary.outputPaths,
+          generatedFileCount: summary.outputs.length,
+          sourceCount: summary.sourceDocumentCount,
+          outputPageCount: summary.totalPages,
+          outputSizeBytes: summary.totalSizeBytes,
+          verificationPassed: summary.verified && (rep ? rep.valid : true),
+          timestamp: new Date().toISOString(),
+          status: 'Completed',
+          sizeDeltaLabel: `${summary.totalPages} pages · ${formatFileSize(summary.totalSizeBytes)}`,
+          isDemoData: false,
+        });
+        return {
+          outputPath: firstOut?.outputPath ?? job.outputPath,
+          outputPaths: summary.outputPaths,
+          outputDirectory: summary.outputDirectory,
+          outputFileName: firstOut?.outputFileName ?? cleanName,
+          fileSizeBytes: summary.totalSizeBytes,
+          pageCount: summary.totalPages,
+          verified: summary.verified && (rep ? rep.valid : true),
+          validationReport: rep,
+          warnings: [...summary.warnings, ...(rep?.warnings ?? [])],
+        };
+      },
+    });
+    notify({
+      tone: 'info',
+      title: 'Added Workspace Export to Queue',
+      message: `${cleanName} queued in Export Manager.`,
+    });
+    resetWorkspaceExportStatus();
+    onClose();
+    setManagerOpen(true);
   };
 
   return (
@@ -688,7 +870,7 @@ export const WorkspaceExportModal: React.FC<WorkspaceExportModalProps> = ({
               </div>
             ) : null}
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
               <Button
                 variant="secondary"
                 size="sm"
@@ -699,6 +881,16 @@ export const WorkspaceExportModal: React.FC<WorkspaceExportModalProps> = ({
               >
                 Cancel
               </Button>
+              {runningTauri && scope !== 'all-modified' ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={pagesToExport.length === 0}
+                  onClick={handleQueueWorkspaceExport}
+                >
+                  Add to Queue
+                </Button>
+              ) : null}
               <Button
                 variant="primary"
                 size="sm"

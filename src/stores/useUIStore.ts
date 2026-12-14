@@ -51,14 +51,24 @@ export const useUIStore = create<UIState>((set) => ({
     set((state) => ({
       notices: state.notices.map((n) => ({ ...n, read: true })),
     })),
-  showToast: (message, tone = 'info') =>
+  showToast: (message, tone = 'info') => {
     set({
       toast: {
         id: `${Date.now()}`,
         message,
         tone,
       },
-    }),
+    });
+    void import('@/src/store/notificationStore').then(
+      ({ useNotificationStore }) =>
+        useNotificationStore.getState().notify({
+          title: tone === 'success' ? 'Operation Completed' : 'Notice',
+          message,
+          tone,
+          silentToast: true,
+        })
+    );
+  },
   dismissToast: () => set({ toast: null }),
   setPendingDeleteDocId: (pendingDeleteDocId) => set({ pendingDeleteDocId }),
 }));

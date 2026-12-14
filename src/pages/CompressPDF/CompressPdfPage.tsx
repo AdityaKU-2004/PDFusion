@@ -35,6 +35,11 @@ import {
   pickBatchCompressionDirectory,
   pickSingleCompressionSavePath,
 } from '@/src/services/pdf/compressionService';
+import {
+  recordDirectToolExportFailure,
+  recordDirectToolExportSuccess,
+  validatePdfOutputBackend,
+} from '@/src/services/pdf/exportManagerService';
 import { revealFileInFolder } from '@/src/services/pdf/mergeService';
 import { loadPdfDocument } from '@/src/services/pdf/pdfLoader';
 import {
@@ -438,8 +443,29 @@ export const CompressPdfPage: React.FC = () => {
         (ev) => updateProgress(ev)
       );
 
+      const extRep = await validatePdfOutputBackend({
+        outputPath: result.outputPath,
+        operationType: 'compress',
+        expectedPageCount: item.pageCount,
+        originalSizeBytes: result.originalSizeBytes,
+      });
+
       completeCompression([result], false);
       recordHistoryForResult(result);
+
+      recordDirectToolExportSuccess({
+        operation: 'compress',
+        sourceNames: [result.originalName],
+        sourcePaths: [result.originalPath],
+        outputFileName: result.outputName,
+        outputDirectory: defaultDir,
+        outputPath: result.outputPath,
+        pageCount: result.validation?.actualPages ?? item.pageCount,
+        sizeBytes: result.compressedSizeBytes,
+        verified: (result.validation?.valid ?? true) && extRep.valid,
+        warnings: [...result.warnings, ...extRep.warnings],
+        validationReport: extRep,
+      });
 
       if (result.sizeIncreased) {
         showToast(
@@ -462,6 +488,15 @@ export const CompressPdfPage: React.FC = () => {
         failCompression(msg, [item.id]);
         showToast(msg, 'info');
       }
+      recordDirectToolExportFailure({
+        operation: 'compress',
+        sourceNames: [item.fileName],
+        sourcePaths: [item.filePath],
+        outputFileName: defaultName,
+        outputDirectory: defaultDir,
+        outputPath: savePath,
+        error: err,
+      });
     } finally {
       clearSensitivePasswords();
     }

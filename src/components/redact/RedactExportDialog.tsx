@@ -15,6 +15,11 @@ import {
 import { Button } from '@/src/components/ui/Button';
 import { Switch } from '@/src/components/ui/Switch';
 import { importTauriPdfPaths } from '@/src/services/document/documentService';
+import {
+  recordDirectToolExportFailure,
+  recordDirectToolExportSuccess,
+  validatePdfOutputBackend,
+} from '@/src/services/pdf/exportManagerService';
 import { revealFileInFolder } from '@/src/services/pdf/mergeService';
 import { closePdfDocument, loadPdfDocument } from '@/src/services/pdf/pdfLoader';
 import {
@@ -286,6 +291,12 @@ export const RedactExportDialog: React.FC<RedactExportDialogProps> = ({
 
       completeRedaction(summary);
 
+      const extReport = await validatePdfOutputBackend({
+        outputPath: summary.outputPath,
+        operationType: 'redact',
+        expectedPageCount: summary.totalPages,
+      });
+
       // Log non-sensitive redaction record to Processing History (never store redacted text!)
       addHistoryEntry({
         id: `hist-redact-${Date.now()}`,
@@ -299,11 +310,25 @@ export const RedactExportDialog: React.FC<RedactExportDialogProps> = ({
         outputSizeBytes: summary.outputSizeBytes,
         redactedRegionCount: summary.redactedRegionCount,
         rasterizedUsed: summary.rasterizedUsed,
-        verificationPassed: summary.verification.passed,
+        verificationPassed: summary.verification.passed && extReport.valid,
         timestamp: new Date().toISOString(),
         status: 'Completed',
         sizeDeltaLabel: `${formatFileSize(sourceDocument.sizeBytes)} → ${formatFileSize(summary.outputSizeBytes)}`,
         isDemoData: false,
+      });
+
+      recordDirectToolExportSuccess({
+        operation: 'redact',
+        sourceNames: [sourceDocument.name],
+        sourcePaths: [sourceDocument.filePath],
+        outputFileName: summary.outputFileName,
+        outputDirectory: summary.outputDirectory,
+        outputPath: summary.outputPath,
+        pageCount: summary.totalPages,
+        sizeBytes: summary.outputSizeBytes,
+        verified: summary.verification.passed && extReport.valid,
+        warnings: [...summary.warnings, ...extReport.warnings],
+        validationReport: extReport,
       });
 
       showToast('Redaction completed and verification passed.', 'success');
@@ -319,6 +344,15 @@ export const RedactExportDialog: React.FC<RedactExportDialogProps> = ({
       } else {
         failRedaction('error', msg);
       }
+      recordDirectToolExportFailure({
+        operation: 'redact',
+        sourceNames: [sourceDocument.name],
+        sourcePaths: [sourceDocument.filePath],
+        outputFileName: exportSettings.fileName || 'PDFusion_Redacted.pdf',
+        outputDirectory: resolvedDirectory,
+        outputPath: resolvedOutputPath,
+        error: err,
+      });
     } finally {
       unlisten?.();
       setIsCancelling(false);

@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod errors;
 pub mod models;
 pub mod services;
 pub mod utils;
@@ -31,6 +32,16 @@ use commands::organize_commands::{
     cancel_organize_operation, delete_pdf_pages, duplicate_pdf_pages, get_pdf_page_rotations,
     organize_pdf_pages, rotate_pdf_pages, OrganizeCancelState,
 };
+use commands::phase9_commands::{
+    cancel_export_job, cleanup_temporary_files, clear_completed_export_jobs,
+    clear_operation_history, clear_thumbnail_cache, create_export_job, delete_history_entry,
+    discard_workspace_recovery, export_operation_history, filter_operation_history,
+    generate_diagnostic_report, get_export_progress, get_export_queue, get_operation_history,
+    get_output_validation_report, get_storage_information, get_temporary_file_information,
+    get_workspace_recovery_state, remove_export_job, restore_workspace, retry_export_job,
+    save_operation_history_entry, save_workspace_snapshot, search_operation_history,
+    start_export_job, validate_pdf_output,
+};
 use commands::redaction_commands::{
     apply_pdf_redactions, cancel_redaction_operation, get_pdf_text_positions,
     get_redaction_preview_info, prepare_redaction, search_pdf_text, validate_redaction_regions,
@@ -47,6 +58,8 @@ use commands::workspace_commands::{
     get_workspace_page_references, move_pages_between_pdfs, validate_workspace_export,
     validate_workspace_operation, WorkspaceCancelState,
 };
+use services::export_queue::ExportQueueManager;
+use services::temp_file_manager::TempFileManager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -58,6 +71,14 @@ pub fn run() {
         .manage(CompressionCancelState::default())
         .manage(MetadataCancelState::default())
         .manage(WorkspaceCancelState::default())
+        .manage(ExportQueueManager::default())
+        .manage(TempFileManager::default())
+        .setup(|_app| {
+            std::thread::spawn(|| {
+                let _ = TempFileManager::cleanup_stale_in_app_dir(None, 24);
+            });
+            Ok(())
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![
@@ -133,7 +154,33 @@ pub fn run() {
             export_workspace_pages,
             export_workspace_document,
             validate_workspace_export,
-            cancel_workspace_operation
+            cancel_workspace_operation,
+            create_export_job,
+            get_export_queue,
+            start_export_job,
+            cancel_export_job,
+            retry_export_job,
+            remove_export_job,
+            clear_completed_export_jobs,
+            get_export_progress,
+            validate_pdf_output,
+            get_output_validation_report,
+            get_operation_history,
+            search_operation_history,
+            filter_operation_history,
+            save_operation_history_entry,
+            delete_history_entry,
+            clear_operation_history,
+            export_operation_history,
+            get_workspace_recovery_state,
+            restore_workspace,
+            discard_workspace_recovery,
+            save_workspace_snapshot,
+            get_storage_information,
+            clear_thumbnail_cache,
+            cleanup_temporary_files,
+            get_temporary_file_information,
+            generate_diagnostic_report
         ])
         .run(tauri::generate_context!())
         .expect("error while running PDFusion desktop application");

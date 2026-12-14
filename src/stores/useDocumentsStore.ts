@@ -37,6 +37,7 @@ interface DocumentsState {
   clearDocuments: () => void;
   addHistoryEntry: (entry: ProcessingHistoryItem) => void;
   removeHistoryEntry: (id: string) => void;
+  clearHistory: () => void;
   hydrateFromTauriBackend: () => Promise<void>;
 }
 
@@ -171,14 +172,28 @@ export const useDocumentsStore = create<DocumentsState>()(
           void removeDocumentPersistence(id);
         }
       },
-      addHistoryEntry: (entry) =>
+      addHistoryEntry: (entry) => {
         set((state) => ({
           history: [entry, ...state.history.filter((h) => h.id !== entry.id)],
-        })),
-      removeHistoryEntry: (id) =>
+        }));
+        void import('@/src/store/historyStore').then(
+          ({ legacyItemToPersistedRecord, useHistoryStore }) =>
+            useHistoryStore
+              .getState()
+              .recordOperationHistory(legacyItemToPersistedRecord(entry))
+        );
+      },
+      removeHistoryEntry: (id) => {
         set((state) => ({
           history: state.history.filter((h) => h.id !== id),
-        })),
+        }));
+        void import('@/src/store/historyStore').then(({ useHistoryStore }) =>
+          useHistoryStore.getState().deleteEntry(id)
+        );
+      },
+      clearHistory: () => {
+        set({ history: [] });
+      },
       hydrateFromTauriBackend: async () => {
         const backendDocs = await fetchRecentDocumentsFromBackend();
         if (backendDocs && backendDocs.length > 0) {

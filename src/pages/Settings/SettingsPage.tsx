@@ -1,8 +1,14 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
+  Database,
+  FileDown,
   FolderOpen,
+  FolderSearch,
+  HardDrive,
   Moon,
+  RefreshCw,
   RotateCcw,
   Sun,
   Trash2,
@@ -11,11 +17,24 @@ import { PdfusionLogo } from '@/src/components/common/PdfusionLogo';
 import { Button } from '@/src/components/ui/Button';
 import { Switch } from '@/src/components/ui/Switch';
 import {
+  generateDiagnosticReportBackend,
+  pickDiagnosticSavePath,
+  pickDirectoryNative,
+} from '@/src/services/pdf/exportManagerService';
+import { revealFileInFolder } from '@/src/services/pdf/mergeService';
+import { isTauriRuntime } from '@/src/services/tauriBridge';
+import {
+  useDocumentsStore,
+  useExportStore,
+  useHistoryStore,
+  useNotificationStore,
   usePreferencesStore,
+  useStorageStore,
   useThemeStore,
   useUIStore,
 } from '@/src/stores';
 import type { CompressionPreset, StartupPage, ThemeMode } from '@/src/types';
+import { formatFileSize } from '@/src/utils/format';
 
 export const SettingsPage: React.FC = () => {
   const theme = useThemeStore((s) => s.theme);
@@ -64,7 +83,33 @@ export const SettingsPage: React.FC = () => {
   );
   const resetPreferences = usePreferencesStore((s) => s.resetPreferences);
 
+  const setLastExportDirectory = useExportStore(
+    (s) => s.setLastExportDirectory
+  );
+  const storageInfo = useStorageStore((s) => s.storageInfo);
+  const tempFiles = useStorageStore((s) => s.tempFiles);
+  const storageLoading = useStorageStore((s) => s.loading);
+  const cleanupInProgress = useStorageStore((s) => s.cleanupInProgress);
+  const lastCleanupResult = useStorageStore((s) => s.lastCleanupResult);
+  const refreshStorageInfo = useStorageStore((s) => s.refreshStorageInfo);
+  const clearThumbnailCacheAction = useStorageStore(
+    (s) => s.clearThumbnailCacheAction
+  );
+  const cleanTemporaryFilesAction = useStorageStore(
+    (s) => s.cleanTemporaryFilesAction
+  );
+
+  const clearAllHistory = useHistoryStore((s) => s.clearAllHistory);
+  const clearLegacyHistory = useDocumentsStore((s) => s.clearHistory);
+  const notifications = useNotificationStore((s) => s.notifications);
   const showToast = useUIStore((s) => s.showToast);
+
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
+  const [diagExporting, setDiagExporting] = useState(false);
+
+  useEffect(() => {
+    void refreshStorageInfo(defaultExportDirectory);
+  }, [defaultExportDirectory, refreshStorageInfo]);
 
   const handleSelectTheme = (mode: ThemeMode) => {
     setTheme(mode);
@@ -72,6 +117,96 @@ export const SettingsPage: React.FC = () => {
       `Switched to ${mode === 'dark' ? 'Dark Mode' : 'Light Mode'}.`,
       'success'
     );
+  };
+
+  const handleBrowseExportDirectory = async () => {
+    const picked = await pickDirectoryNative(
+      'Select Default PDFusion Export Directory',
+      defaultExportDirectory
+    );
+    if (picked) {
+      setDefaultExportDirectory(picked);
+      setLastExportDirectory(picked);
+      showToast('Updated default export directory.', 'success');
+      void refreshStorageInfo(picked);
+      return;
+    }
+    if (!isTauriRuntime()) {
+      showToast(
+        'Native directory picker runs inside the Tauri desktop app.',
+        'info'
+      );
+    }
+  };
+
+  const handleCleanTemp = async (hours: number) => {
+    try {
+      const outcome = await cleanTemporaryFilesAction(hours);
+      showToast(outcome.message, 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Temporary file cleanup failed.',
+        'info'
+      );
+    }
+  };
+
+  const handleClearThumbnails = async () => {
+    const outcome = await clearThumbnailCacheAction();
+    showToast(outcome.message, 'success');
+  };
+
+  const handleConfirmClearHistory = async () => {
+    await clearAllHistory();
+    clearLegacyHistory();
+    setConfirmClearHistory(false);
+    await refreshStorageInfo(defaultExportDirectory);
+    showToast('Operation history cleared cleanly.', 'success');
+  };
+
+  const handleOpenExportDirectory = async () => {
+    try {
+      await revealFileInFolder(defaultExportDirectory);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Export directory unavailable.',
+        'info'
+      );
+    }
+  };
+
+  const handleExportDiagnostics = async () => {
+    if (!isTauriRuntime()) {
+      showToast(
+        'Diagnostic report export writes to disk inside the Tauri desktop app.',
+        'info'
+      );
+      return;
+    }
+    const target = await pickDiagnosticSavePath(defaultExportDirectory);
+    if (!target) return;
+
+    setDiagExporting(true);
+    try {
+      const recentErrors = notifications
+        .filter((n) => n.tone === 'error' || n.tone === 'warning')
+        .slice(0, 25)
+        .map((n) => `[${n.createdAt}] ${n.title}: ${n.message}`);
+      const res = await generateDiagnosticReportBackend(target, recentErrors);
+      showToast(
+        `Saved sanitized diagnostic report (${formatFileSize(res.sizeBytes)}).`,
+        'success'
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Failed to export diagnostic report.',
+        'info'
+      );
+    } finally {
+      setDiagExporting(false);
+    }
   };
 
   return (
@@ -83,7 +218,7 @@ export const SettingsPage: React.FC = () => {
             Application Settings
           </h2>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Preferences are saved locally and structured for Tauri desktop persistence.
+            Preferences, export directories, storage management, and diagnostics are stored locally.
           </p>
         </div>
 
@@ -112,7 +247,6 @@ export const SettingsPage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {/* Dark Mode Preview Card */}
           <button
             type="button"
             onClick={() => handleSelectTheme('dark')}
@@ -123,7 +257,6 @@ export const SettingsPage: React.FC = () => {
                 : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 hover:border-[var(--border-strong)]'
             }`}
           >
-            {/* Visual Theme Preview */}
             <div className="w-full overflow-hidden rounded-[var(--radius-md)] border border-white/10 bg-[#090B10] p-3">
               <div className="flex gap-2.5">
                 <div className="w-10 space-y-1.5 rounded bg-[#0C1018] p-1.5">
@@ -163,7 +296,6 @@ export const SettingsPage: React.FC = () => {
             </p>
           </button>
 
-          {/* Light Mode Preview Card */}
           <button
             type="button"
             onClick={() => handleSelectTheme('light')}
@@ -174,7 +306,6 @@ export const SettingsPage: React.FC = () => {
                 : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 hover:border-[var(--border-strong)]'
             }`}
           >
-            {/* Visual Theme Preview */}
             <div className="w-full overflow-hidden rounded-[var(--radius-md)] border border-[#E2E8F0] bg-[#F5F8FC] p-3">
               <div className="flex gap-2.5">
                 <div className="w-10 space-y-1.5 rounded border border-[#E2E8F0] bg-white p-1.5">
@@ -228,7 +359,6 @@ export const SettingsPage: React.FC = () => {
         </div>
 
         <div className="divide-y divide-[var(--border-subtle)]">
-          {/* Startup Page */}
           <div className="flex flex-col justify-between gap-3 py-3.5 sm:flex-row sm:items-center">
             <div>
               <label
@@ -252,7 +382,6 @@ export const SettingsPage: React.FC = () => {
             </select>
           </div>
 
-          {/* Default Export Directory */}
           <div className="flex flex-col justify-between gap-3 py-4 sm:flex-row sm:items-center">
             <div className="min-w-0">
               <label
@@ -262,7 +391,7 @@ export const SettingsPage: React.FC = () => {
                 Default export directory
               </label>
               <p className="text-xs text-[var(--text-secondary)]">
-                Placeholder path; native folder picker connects via Tauri dialog plugin in Phase 2.
+                Used as the default save folder across Merge, Split, Redact, Compress, Metadata, and Workspace tools.
               </p>
             </div>
             <div className="flex w-full items-center gap-2 sm:w-auto">
@@ -270,26 +399,24 @@ export const SettingsPage: React.FC = () => {
                 id="export-directory-input"
                 type="text"
                 value={defaultExportDirectory}
-                onChange={(e) => setDefaultExportDirectory(e.target.value)}
+                onChange={(e) => {
+                  setDefaultExportDirectory(e.target.value);
+                  setLastExportDirectory(e.target.value);
+                }}
                 className="h-9 w-full min-w-0 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 font-mono-tabular text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none sm:w-64"
               />
               <Button
                 variant="secondary"
                 size="sm"
                 leftIcon={<FolderOpen className="h-3.5 w-3.5" />}
-                onClick={() =>
-                  showToast(
-                    'Native folder selection will be enabled with Tauri filesystem integration in Phase 2.',
-                    'info'
-                  )
-                }
+                onClick={() => void handleBrowseExportDirectory()}
+                className="whitespace-nowrap shrink-0"
               >
                 Browse
               </Button>
             </div>
           </div>
 
-          {/* Remember Last Opened Page */}
           <div className="flex items-center justify-between gap-4 py-4">
             <div>
               <label
@@ -310,7 +437,6 @@ export const SettingsPage: React.FC = () => {
             />
           </div>
 
-          {/* Confirm Before Deleting */}
           <div className="flex items-center justify-between gap-4 pt-4">
             <div>
               <label
@@ -320,7 +446,7 @@ export const SettingsPage: React.FC = () => {
                 Confirm before deleting documents
               </label>
               <p className="text-xs text-[var(--text-secondary)]">
-                Ask for confirmation before removing items from recent documents or queues.
+                Ask for confirmation before removing items from recent documents, history, or queues.
               </p>
             </div>
             <Switch
@@ -340,12 +466,11 @@ export const SettingsPage: React.FC = () => {
             Processing
           </h3>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Local Rust worker defaults and temporary cache settings for upcoming PDF operations.
+            Local Rust worker defaults and automatic temporary file retention policies.
           </p>
         </div>
 
         <div className="divide-y divide-[var(--border-subtle)]">
-          {/* Background Processing */}
           <div className="flex items-center justify-between gap-4 py-3.5">
             <div>
               <label
@@ -355,7 +480,7 @@ export const SettingsPage: React.FC = () => {
                 Background processing
               </label>
               <p className="text-xs text-[var(--text-secondary)]">
-                Run multi-document PDF tasks on background worker threads to keep the UI responsive.
+                Execute local Rust PDF jobs on background worker threads to keep the UI responsive.
               </p>
             </div>
             <Switch
@@ -366,7 +491,6 @@ export const SettingsPage: React.FC = () => {
             />
           </div>
 
-          {/* Default Compression Preset */}
           <div className="flex flex-col justify-between gap-3 py-4 sm:flex-row sm:items-center">
             <div>
               <label
@@ -376,7 +500,7 @@ export const SettingsPage: React.FC = () => {
                 Default compression preset
               </label>
               <p className="text-xs text-[var(--text-secondary)]">
-                Placeholder preset applied when opening the Compress PDF tool.
+                Applied when initializing new Ghostscript compression tasks.
               </p>
             </div>
             <select
@@ -393,20 +517,17 @@ export const SettingsPage: React.FC = () => {
             </select>
           </div>
 
-          {/* Temporary Files Management */}
           <div className="flex flex-col justify-between gap-4 pt-4 sm:flex-row sm:items-center">
             <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-[var(--text-primary)]">
-                  Temporary files management
-                </span>
-              </div>
+              <span className="text-sm font-medium text-[var(--text-primary)]">
+                Automatic stale temporary file cleanup
+              </span>
               <p className="text-xs text-[var(--text-secondary)]">
-                Automatically purge intermediate page thumbnails and scratch files after{' '}
+                Purge leftover PDFusion intermediate scratch files older than{' '}
                 <span className="font-mono-tabular font-medium">
                   {tempRetentionHours}h
-                </span>
-                .
+                </span>{' '}
+                on startup.
               </p>
             </div>
 
@@ -428,25 +549,232 @@ export const SettingsPage: React.FC = () => {
                 <option value={24}>24 hours</option>
                 <option value={72}>72 hours</option>
               </select>
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={<Trash2 className="h-3.5 w-3.5" />}
-                onClick={() =>
-                  showToast(
-                    'Temporary cache placeholder cleared (0 bytes in Phase 1).',
-                    'info'
-                  )
-                }
-              >
-                Clear Cache
-              </Button>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 4. About */}
+      {/* 4. Storage Management & Diagnostics */}
+      <section className="surface-card p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+          <div>
+            <h3 className="text-base font-semibold text-[var(--text-primary)]">
+              Storage Management & Diagnostics
+            </h3>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              Inspect application scratch storage, cached PDF thumbnails, and operation history without affecting your source or exported PDF files.
+            </p>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<RefreshCw className={`h-3.5 w-3.5 ${storageLoading ? 'animate-spin' : ''}`} />}
+            onClick={() => void refreshStorageInfo(defaultExportDirectory)}
+            className="whitespace-nowrap shrink-0"
+          >
+            Refresh Storage Info
+          </Button>
+        </div>
+
+        {/* Storage Metrics Grid */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-3.5">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+              App Temp Files
+            </p>
+            <p className="mt-1.5 font-mono-tabular text-base font-semibold text-[var(--text-primary)] tabular-nums">
+              {storageInfo ? formatFileSize(storageInfo.tempStorageBytes) : '—'}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)] tabular-nums">
+              {storageInfo?.tempFileCount ?? 0} tracked file(s)
+            </p>
+          </div>
+
+          <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-3.5">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+              Thumbnail Cache
+            </p>
+            <p className="mt-1.5 font-mono-tabular text-base font-semibold text-[var(--text-primary)] tabular-nums">
+              {storageInfo
+                ? formatFileSize(storageInfo.thumbnailCacheEstimatedBytes)
+                : '—'}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)] tabular-nums">
+              {storageInfo?.thumbnailCacheCount ?? 0} rendered page(s)
+            </p>
+          </div>
+
+          <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-3.5">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+              History Database
+            </p>
+            <p className="mt-1.5 font-mono-tabular text-base font-semibold text-[var(--text-primary)] tabular-nums">
+              {storageInfo ? formatFileSize(storageInfo.historyDbBytes) : '—'}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)] tabular-nums">
+              {storageInfo?.completedExportsTracked ?? 0} completed record(s)
+            </p>
+          </div>
+
+          <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-3.5">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+              Available Disk Space
+            </p>
+            <p className="mt-1.5 font-mono-tabular text-base font-semibold text-[var(--text-primary)] tabular-nums">
+              {storageInfo?.availableDiskBytes !== null &&
+              storageInfo?.availableDiskBytes !== undefined
+                ? formatFileSize(storageInfo.availableDiskBytes)
+                : 'Desktop only'}
+            </p>
+            <p className="mt-0.5 truncate text-[11px] font-mono-tabular text-[var(--text-secondary)]">
+              {storageInfo?.tempDirPath ?? '—'}
+            </p>
+          </div>
+        </div>
+
+        {lastCleanupResult ? (
+          <div className="rounded-[var(--radius-md)] border border-[var(--success-fg)]/30 bg-[var(--success-bg)]/40 px-3.5 py-2.5 text-xs text-[var(--text-primary)]">
+            {lastCleanupResult.message}
+            {lastCleanupResult.freedBytes > 0
+              ? ` · Freed ${formatFileSize(lastCleanupResult.freedBytes)}.`
+              : ''}
+          </div>
+        ) : null}
+
+        {tempFiles.length > 0 ? (
+          <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/30 p-3 space-y-1.5 text-xs">
+            <p className="font-medium text-[var(--text-secondary)]">
+              Tracked PDFusion Temporary Files ({tempFiles.length})
+            </p>
+            <div className="max-h-28 overflow-y-auto space-y-1">
+              {tempFiles.slice(0, 8).map((f) => (
+                <div
+                  key={f.filePath}
+                  className="flex items-center justify-between gap-2 font-mono-tabular text-[11px] text-[var(--text-muted)]"
+                >
+                  <span className="truncate">{f.fileName}</span>
+                  <span className="shrink-0">{formatFileSize(f.sizeBytes)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {/* Safe Cleanup Controls with Explicit Explanation */}
+        <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div>
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                Clear Cached Page Thumbnails
+              </p>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Frees in-memory rendered page thumbnails. Thumbnails re-render automatically when needed; zero PDF files are altered.
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={cleanupInProgress}
+              leftIcon={<HardDrive className="h-3.5 w-3.5" />}
+              onClick={() => void handleClearThumbnails()}
+              className="whitespace-nowrap shrink-0"
+            >
+              Clear Thumbnail Cache
+            </Button>
+          </div>
+
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div>
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                Clean PDFusion Temporary Files
+              </p>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Deletes only intermediate scratch files inside{' '}
+                <span className="font-mono-tabular">pdfusion_app_tmp</span>. User-selected outputs and system folders are never touched.
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={cleanupInProgress}
+              leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+              onClick={() => void handleCleanTemp(0)}
+              className="whitespace-nowrap shrink-0"
+            >
+              Clean Temp Files
+            </Button>
+          </div>
+
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div>
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                Clear Persistent Operation History
+              </p>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Removes operation logs stored in the local history database. Exported PDF files remain untouched on disk.
+              </p>
+            </div>
+            {confirmClearHistory ? (
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--danger-fg)]">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  Confirm clear?
+                </span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setConfirmClearHistory(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => void handleConfirmClearHistory()}
+                  className="bg-[#DC2626] hover:bg-[#B91C1C]"
+                >
+                  Delete Logs
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Database className="h-3.5 w-3.5" />}
+                onClick={() => setConfirmClearHistory(true)}
+                className="whitespace-nowrap shrink-0"
+              >
+                Clear History
+              </Button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<FolderSearch className="h-3.5 w-3.5" />}
+              onClick={() => void handleOpenExportDirectory()}
+              className="whitespace-nowrap shrink-0"
+            >
+              Open Export Directory
+            </Button>
+
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={diagExporting}
+              leftIcon={<FileDown className="h-3.5 w-3.5" />}
+              onClick={() => void handleExportDiagnostics()}
+              className="whitespace-nowrap shrink-0"
+            >
+              {diagExporting ? 'Exporting Report...' : 'Export Sanitized Diagnostic Report'}
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. About */}
       <section className="surface-card p-6">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-start gap-4">
@@ -461,7 +789,7 @@ export const SettingsPage: React.FC = () => {
                 </span>
               </div>
               <p className="max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
-                PDFusion is an all-in-one desktop PDF toolkit designed to merge, split, organize, compress, redact, and manage PDF documents locally.
+                PDFusion is an all-in-one desktop PDF toolkit designed to merge, split, organize, compress, redact, sanitize metadata, and manage PDF documents locally.
               </p>
               <p className="pt-1 text-xs text-[var(--text-muted)]">
                 Built with React, TypeScript, Vite, Tailwind CSS, Zustand, Tauri 2, and Rust · © 2026 PDFusion

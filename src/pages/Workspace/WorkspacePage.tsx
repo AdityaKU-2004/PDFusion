@@ -12,8 +12,9 @@ import {
 } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { open as openNativeDialog } from '@tauri-apps/plugin-dialog';
-import { FileText } from 'lucide-react';
+import { AlertTriangle, FileText, RotateCcw, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { Button } from '@/src/components/ui/Button';
 import { PasswordDialog } from '@/src/components/dialogs/PasswordDialog';
 import { ConfirmModal } from '@/src/components/ui/ConfirmModal';
 import { WorkspaceCompareModal } from '@/src/components/workspace/WorkspaceCompareModal';
@@ -31,10 +32,19 @@ import {
 import { checkTauriFileExists } from '@/src/services/document/fileService';
 import {
   PdfPasswordRequiredError,
+  assessLargePdfWarning,
+  closePdfDocument,
   getActivePdfProxy,
   loadPdfDocument,
 } from '@/src/services/pdf/pdfLoader';
 import { fetchWorkspacePageReferences } from '@/src/services/pdf/workspaceService';
+import {
+  buildWorkspaceRecoverySnapshot,
+  discardWorkspaceRecovery,
+  getWorkspaceRecoveryState,
+  restoreWorkspaceRecoverySnapshot,
+  saveWorkspaceRecoverySnapshot,
+} from '@/src/services/pdf/workspaceRecoveryService';
 import {
   clearDocumentThumbnails,
   inspectPdfPageDimensionsFromProxy,
@@ -42,6 +52,8 @@ import {
 import { isTauriRuntime } from '@/src/services/tauriBridge';
 import {
   useDocumentsStore,
+  useExportStore,
+  useNotificationStore,
   useUIStore,
   useViewerStore,
   useWorkspaceStore,
@@ -50,6 +62,7 @@ import type {
   PasswordPromptState,
   PdfDocumentRecord,
   WorkspaceDocumentEntry,
+  WorkspaceRecoverySnapshot,
 } from '@/src/types';
 
 export const WorkspacePage: React.FC = () => {
@@ -101,6 +114,12 @@ export const WorkspacePage: React.FC = () => {
   const discardDocumentChanges = useWorkspaceStore(
     (s) => s.discardDocumentChanges
   );
+  const restoreRecoverySnapshot = useWorkspaceStore(
+    (s) => s.restoreRecoverySnapshot
+  );
+
+  const activeExportIds = useExportStore((s) => s.activeExportIds);
+  const notify = useNotificationStore((s) => s.notify);
 
   const setViewMode = useWorkspaceStore((s) => s.setViewMode);
   const setThumbnailSize = useWorkspaceStore((s) => s.setThumbnailSize);
@@ -117,6 +136,11 @@ export const WorkspacePage: React.FC = () => {
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   const [dragAltKey, setDragAltKey] = useState(false);
+  const [recoveryBanner, setRecoveryBanner] =
+    useState<WorkspaceRecoverySnapshot | null>(null);
+  const [dismissedLargeDocId, setDismissedLargeDocId] = useState<string | null>(
+    null
+  );
 
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewPageOneBased, setPreviewPageOneBased] = useState(1);
@@ -239,6 +263,55 @@ export const WorkspacePage: React.FC = () => {
       }
     }
   }, [documents, hydrateWorkspaceDocProxy]);
+
+  // Check crash/restart recovery snapshot once on Workspace mount
+  useEffect(() => {
+    let active = true;
+    void getWorkspaceRecoveryState().then((snapshot) => {
+      if (!active || !snapshot) return;
+      const hasEdits = snapshot.documents.some((d) => d.modified);
+      const hasMissingWorkspace =
+        documents.length === 0 && snapshot.documents.length > 0;
+      if (hasEdits || snapshot.pendingExportWarning || hasMissingWorkspace) {
+        setRecoveryBanner(snapshot);
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // Only inspect recovery state once when Workspace opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Debounce-save lightweight workspace layout recovery snapshot
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (documents.length === 0 && activeExportIds.length === 0) {
+        void discardWorkspaceRecovery();
+        return;
+      }
+      const snapshot = buildWorkspaceRecoverySnapshot({
+        documents,
+        activeDocumentId,
+        viewMode,
+        thumbnailSize,
+        selectedPageIds,
+        pendingExportWarning:
+          activeExportIds.length > 0
+            ? 'An export was active when PDFusion closed.'
+            : null,
+      });
+      void saveWorkspaceRecoverySnapshot(snapshot);
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [
+    activeDocumentId,
+    activeExportIds.length,
+    documents,
+    selectedPageIds,
+    thumbnailSize,
+    viewMode,
+  ]);
 
   // Track Alt key while dragging pages for Copy vs Move onto Library documents
   useEffect(() => {
@@ -396,6 +469,7 @@ export const WorkspacePage: React.FC = () => {
       return;
     }
     clearDocumentThumbnails(doc.id);
+    void closePdfDocument(doc.id);
     closeDocument(doc.id);
   };
 
@@ -787,6 +861,92 @@ export const WorkspacePage: React.FC = () => {
         onOpenShortcuts={() => setShortcutsOpen(true)}
       />
 
+      {recoveryBanner ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-2.5 text-xs">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <RotateCcw className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
+            <div className="min-w-0">
+              <p className="font-medium text-[var(--text-primary)]">
+                Previous Workspace Session Found ({recoveryBanner.documents.length}{' '}
+                {recoveryBanner.documents.length === 1 ? 'document' : 'documents'})
+              </p>
+              <p className="truncate text-[11px] text-[var(--text-secondary)]">
+                {recoveryBanner.pendingExportWarning
+                  ? `${recoveryBanner.pendingExportWarning} `
+                  : ''}
+                {recoveryBanner.documents.some((d) => !d.existsOnDisk)
+                  ? 'Some referenced files were moved or deleted on disk.'
+                  : 'Restore saved page order, rotations, and selections.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                void discardWorkspaceRecovery();
+                setRecoveryBanner(null);
+              }}
+            >
+              Discard
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                void restoreWorkspaceRecoverySnapshot().then((snap) => {
+                  const target = snap ?? recoveryBanner;
+                  if (target) {
+                    restoreRecoverySnapshot(target);
+                    const missingCount = target.documents.filter(
+                      (d) => !d.existsOnDisk
+                    ).length;
+                    notify({
+                      tone: missingCount > 0 ? 'warning' : 'success',
+                      title: 'Workspace Restored',
+                      message:
+                        missingCount > 0
+                          ? `Restored workspace layout (${missingCount} missing file${missingCount === 1 ? '' : 's'} flagged).`
+                          : 'Restored workspace layout and page edits.',
+                    });
+                  }
+                  setRecoveryBanner(null);
+                });
+              }}
+            >
+              Restore Workspace
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {activeDoc &&
+      dismissedLargeDocId !== activeDoc.id &&
+      assessLargePdfWarning(activeDoc.sizeBytes, activeDoc.pages.length).isLarge ? (
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-2 text-xs text-[var(--text-secondary)]">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--warning-fg)]" />
+            <span className="truncate">
+              {
+                assessLargePdfWarning(
+                  activeDoc.sizeBytes,
+                  activeDoc.pages.length
+                ).advisory
+              }
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDismissedLargeDocId(activeDoc.id)}
+            aria-label="Dismiss large PDF notice"
+            className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : null}
+
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -949,6 +1109,7 @@ export const WorkspacePage: React.FC = () => {
         onConfirm={() => {
           if (pendingCloseDoc) {
             clearDocumentThumbnails(pendingCloseDoc.id);
+            void closePdfDocument(pendingCloseDoc.id);
             closeDocument(pendingCloseDoc.id);
           }
           setPendingCloseDoc(null);

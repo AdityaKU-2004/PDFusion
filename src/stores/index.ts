@@ -11,3 +11,11 @@ export { useMetadataStore } from './useMetadataStore';
 export { useViewerStore, MIN_ZOOM_SCALE, MAX_ZOOM_SCALE } from './useViewerStore';
 export { useUIStore } from './useUIStore';
 export { useWorkspaceStore } from './useWorkspaceStore';
+export {
+  useExportStore,
+  sanitizeOutputFileName,
+  resolveUniqueOutputFilename,
+} from '@/src/store/exportStore';
+export { useHistoryStore } from '@/src/store/historyStore';
+export { useStorageStore } from '@/src/store/storageStore';
+export { useNotificationStore } from '@/src/store/notificationStore';

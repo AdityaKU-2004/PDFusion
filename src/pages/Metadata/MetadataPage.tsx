@@ -20,6 +20,11 @@ import { SecurityInspectionTab } from '@/src/components/metadata/SecurityInspect
 import { Button } from '@/src/components/ui/Button';
 import { useSinglePdfWorkspace } from '@/src/hooks/useSinglePdfWorkspace';
 import { importTauriPdfPaths } from '@/src/services/document/documentService';
+import {
+  recordDirectToolExportFailure,
+  recordDirectToolExportSuccess,
+  validatePdfOutputBackend,
+} from '@/src/services/pdf/exportManagerService';
 import { revealFileInFolder } from '@/src/services/pdf/mergeService';
 import {
   cancelSanitizationBackend,
@@ -486,6 +491,19 @@ export const MetadataPage: React.FC = () => {
           secSummaryParts.push(result.removedSummary.join(', '));
         }
 
+        const mappedOp =
+          operation === 'edit_metadata'
+            ? 'edit_metadata'
+            : operation === 'remove_metadata'
+              ? 'remove_metadata'
+              : 'sanitize';
+
+        const extRep = await validatePdfOutputBackend({
+          outputPath: result.outputPath,
+          operationType: mappedOp,
+          expectedPageCount: expectedPages,
+        });
+
         // Security: Record ONLY non-sensitive operation summaries (never metadata values or passwords).
         addHistoryEntry({
           id: `hist-${Date.now()}`,
@@ -497,7 +515,7 @@ export const MetadataPage: React.FC = () => {
           outputPageCount: result.validation?.actualPages ?? expectedPages,
           outputSizeBytes: result.outputSizeBytes,
           originalSizeBytes: result.originalSizeBytes,
-          verificationPassed: Boolean(result.validation?.valid),
+          verificationPassed: Boolean(result.validation?.valid) && extRep.valid,
           fieldsModified: result.fieldsModified,
           removalOptionsSummary: result.removedSummary,
           securitySummary: secSummaryParts.join(' · '),
@@ -505,6 +523,22 @@ export const MetadataPage: React.FC = () => {
           timestamp: new Date().toISOString(),
           status: 'Completed',
           sizeDeltaLabel: `${formatFileSize(result.originalSizeBytes)} → ${formatFileSize(result.outputSizeBytes)}`,
+        });
+
+        recordDirectToolExportSuccess({
+          operation: mappedOp,
+          sourceNames: [selectedDocument.fileName],
+          sourcePaths: [selectedDocument.filePath],
+          outputFileName: result.outputName,
+          outputDirectory:
+            result.outputPath.slice(0, result.outputPath.lastIndexOf('/')) ||
+            defaultExportDirectory,
+          outputPath: result.outputPath,
+          pageCount: result.validation?.actualPages ?? expectedPages,
+          sizeBytes: result.outputSizeBytes,
+          verified: Boolean(result.validation?.valid) && extRep.valid,
+          warnings: extRep.warnings,
+          validationReport: extRep,
         });
 
         showToast(`Saved verified PDF "${result.outputName}".`, 'success');
@@ -516,6 +550,20 @@ export const MetadataPage: React.FC = () => {
         err instanceof Error ? err.message : 'PDF metadata operation failed.';
       failProcessing(msg);
       showToast(msg, 'info');
+      recordDirectToolExportFailure({
+        operation:
+          operation === 'edit_metadata'
+            ? 'edit_metadata'
+            : operation === 'remove_metadata'
+              ? 'remove_metadata'
+              : 'sanitize',
+        sourceNames: [selectedDocument.fileName],
+        sourcePaths: [selectedDocument.filePath],
+        outputFileName: chosenName,
+        outputDirectory: defaultExportDirectory,
+        outputPath,
+        error: err,
+      });
     }
   };
 

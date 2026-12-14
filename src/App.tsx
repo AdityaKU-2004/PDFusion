@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { MotionConfig } from 'motion/react';
 import {
   BrowserRouter,
@@ -13,25 +13,80 @@ import {
   useNavigate,
 } from 'react-router-dom';
 import { AppLayout } from '@/src/components/layout/AppLayout';
-import { AboutPage } from '@/src/pages/About/AboutPage';
-import { CompressPdfPage } from '@/src/pages/CompressPDF/CompressPdfPage';
 import { DashboardPage } from '@/src/pages/Dashboard/DashboardPage';
-import { FlattenPdfPage } from '@/src/pages/FlattenPDF/FlattenPdfPage';
-import { HistoryPage } from '@/src/pages/History/HistoryPage';
-import { MergePdfPage } from '@/src/pages/MergePDF/MergePdfPage';
-import { MetadataPage } from '@/src/pages/Metadata/MetadataPage';
-import { OrganizePdfPage } from '@/src/pages/OrganizePDF/OrganizePdfPage';
-import { RedactPdfPage } from '@/src/pages/RedactPDF/RedactPdfPage';
-import { SettingsPage } from '@/src/pages/Settings/SettingsPage';
-import { SplitPdfPage } from '@/src/pages/SplitPDF/SplitPdfPage';
-import { ViewerPage } from '@/src/pages/Viewer/ViewerPage';
-import { WorkspacePage } from '@/src/pages/Workspace/WorkspacePage';
 import {
   applyThemeToDocument,
   useNavigationStore,
   usePreferencesStore,
   useThemeStore,
 } from '@/src/stores';
+
+const WorkspacePage = lazy(() =>
+  import('@/src/pages/Workspace/WorkspacePage').then((m) => ({
+    default: m.WorkspacePage,
+  }))
+);
+const ViewerPage = lazy(() =>
+  import('@/src/pages/Viewer/ViewerPage').then((m) => ({
+    default: m.ViewerPage,
+  }))
+);
+const MergePdfPage = lazy(() =>
+  import('@/src/pages/MergePDF/MergePdfPage').then((m) => ({
+    default: m.MergePdfPage,
+  }))
+);
+const SplitPdfPage = lazy(() =>
+  import('@/src/pages/SplitPDF/SplitPdfPage').then((m) => ({
+    default: m.SplitPdfPage,
+  }))
+);
+const OrganizePdfPage = lazy(() =>
+  import('@/src/pages/OrganizePDF/OrganizePdfPage').then((m) => ({
+    default: m.OrganizePdfPage,
+  }))
+);
+const RedactPdfPage = lazy(() =>
+  import('@/src/pages/RedactPDF/RedactPdfPage').then((m) => ({
+    default: m.RedactPdfPage,
+  }))
+);
+const CompressPdfPage = lazy(() =>
+  import('@/src/pages/CompressPDF/CompressPdfPage').then((m) => ({
+    default: m.CompressPdfPage,
+  }))
+);
+const MetadataPage = lazy(() =>
+  import('@/src/pages/Metadata/MetadataPage').then((m) => ({
+    default: m.MetadataPage,
+  }))
+);
+const FlattenPdfPage = lazy(() =>
+  import('@/src/pages/FlattenPDF/FlattenPdfPage').then((m) => ({
+    default: m.FlattenPdfPage,
+  }))
+);
+const HistoryPage = lazy(() =>
+  import('@/src/pages/History/HistoryPage').then((m) => ({
+    default: m.HistoryPage,
+  }))
+);
+const SettingsPage = lazy(() =>
+  import('@/src/pages/Settings/SettingsPage').then((m) => ({
+    default: m.SettingsPage,
+  }))
+);
+const AboutPage = lazy(() =>
+  import('@/src/pages/About/AboutPage').then((m) => ({
+    default: m.AboutPage,
+  }))
+);
+
+const RouteLoadingFallback: React.FC = () => (
+  <div className="flex min-h-[260px] items-center justify-center text-xs text-[var(--text-secondary)]">
+    Loading tool workspace...
+  </div>
+);
 
 const StartupRedirectHandler: React.FC = () => {
   const navigate = useNavigate();
@@ -71,18 +126,102 @@ export default function App() {
         <Routes>
           <Route path="/" element={<AppLayout />}>
             <Route index element={<DashboardPage />} />
-            <Route path="workspace" element={<WorkspacePage />} />
-            <Route path="viewer" element={<ViewerPage />} />
-            <Route path="merge" element={<MergePdfPage />} />
-            <Route path="split" element={<SplitPdfPage />} />
-            <Route path="organize" element={<OrganizePdfPage />} />
-            <Route path="redact" element={<RedactPdfPage />} />
-            <Route path="compress" element={<CompressPdfPage />} />
-            <Route path="metadata" element={<MetadataPage />} />
-            <Route path="flatten" element={<FlattenPdfPage />} />
-            <Route path="history" element={<HistoryPage />} />
-            <Route path="settings" element={<SettingsPage />} />
-            <Route path="about" element={<AboutPage />} />
+            <Route
+              path="workspace"
+              element={
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <WorkspacePage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="viewer"
+              element={
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <ViewerPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="merge"
+              element={
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <MergePdfPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="split"
+              element={
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <SplitPdfPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="organize"
+              element={
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <OrganizePdfPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="redact"
+              element={
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <RedactPdfPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="compress"
+              element={
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <CompressPdfPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="metadata"
+              element={
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <MetadataPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="flatten"
+              element={
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <FlattenPdfPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="history"
+              element={
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <HistoryPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="settings"
+              element={
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <SettingsPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="about"
+              element={
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <AboutPage />
+                </Suspense>
+              }
+            />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

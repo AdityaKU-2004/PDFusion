@@ -1,8 +1,44 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, ChevronRight, Menu, Moon, Settings, Sun } from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  Bell,
+  CheckCircle2,
+  ChevronRight,
+  Info,
+  Layers,
+  Loader2,
+  Menu,
+  Moon,
+  Settings,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { findRouteByPath } from '@/src/routes/navigationConfig';
-import { useNavigationStore, useThemeStore, useUIStore } from '@/src/stores';
+import {
+  useExportStore,
+  useNavigationStore,
+  useNotificationStore,
+  useThemeStore,
+} from '@/src/stores';
+import type { NotificationTone } from '@/src/types';
+import { formatShortDate } from '@/src/utils/format';
+
+function renderToneIcon(tone: NotificationTone) {
+  switch (tone) {
+    case 'success':
+      return <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--success-fg)]" />;
+    case 'warning':
+      return <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--warning-fg)]" />;
+    case 'error':
+      return <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--danger-fg)]" />;
+    case 'info':
+    default:
+      return <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />;
+  }
+}
 
 export const Header: React.FC = () => {
   const location = useLocation();
@@ -12,9 +48,17 @@ export const Header: React.FC = () => {
   const toggleTheme = useThemeStore((s) => s.toggleTheme);
   const setMobileSidebarOpen = useNavigationStore((s) => s.setMobileSidebarOpen);
 
-  const notices = useUIStore((s) => s.notices);
-  const markAllNoticesRead = useUIStore((s) => s.markAllNoticesRead);
-  const unreadCount = notices.filter((n) => !n.read).length;
+  const notifications = useNotificationStore((s) => s.notifications);
+  const markAllRead = useNotificationStore((s) => s.markAllRead);
+  const dismissNotification = useNotificationStore((s) => s.dismissNotification);
+  const clearNotifications = useNotificationStore((s) => s.clearNotifications);
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const activeExportCount = useExportStore((s) => s.activeExportIds.length);
+  const pendingExportCount = useExportStore(
+    (s) => s.exportProgress.remainingCount
+  );
+  const setExportManagerOpen = useExportStore((s) => s.setManagerOpen);
 
   const [noticesOpen, setNoticesOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -68,8 +112,26 @@ export const Header: React.FC = () => {
         </div>
       </div>
 
-      {/* Right: Application Controls (Theme, Notifications, Settings) */}
+      {/* Right: Application Controls (Export Queue, Theme, Notifications, Settings) */}
       <div className="flex shrink-0 items-center gap-2">
+        {/* Global Unified Export Queue Launcher */}
+        <button
+          type="button"
+          onClick={() => setExportManagerOpen(true)}
+          aria-label="Open Export Queue"
+          title="Open Export Manager & Queue"
+          className="inline-flex h-9 items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+        >
+          {activeExportCount > 0 ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent-primary)]" />
+          ) : (
+            <Layers className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+          )}
+          <span className="hidden sm:inline">
+            {pendingExportCount > 0 ? `Queue (${pendingExportCount})` : 'Exports'}
+          </span>
+        </button>
+
         {/* Theme Toggle */}
         <button
           type="button"
@@ -98,57 +160,87 @@ export const Header: React.FC = () => {
             onClick={() => setNoticesOpen((prev) => !prev)}
             aria-label="Workspace notifications"
             aria-expanded={noticesOpen}
-            title="Workspace notifications"
-            className="relative flex h-9 w-9 items-center justify-center rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            title="Notifications"
+            className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           >
             <Bell className="h-4 w-4" />
             {unreadCount > 0 ? (
-              <span className="sr-only">{unreadCount} unread notifications</span>
+              <span className="font-mono-tabular text-[11px] font-semibold text-[var(--accent-primary)]">
+                {unreadCount}
+              </span>
             ) : null}
           </button>
 
           {noticesOpen ? (
-            <div className="absolute right-0 mt-2 w-80 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 shadow-[var(--shadow-elevated)]">
-              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
+            <div className="absolute right-0 mt-2 w-80 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 shadow-[var(--shadow-elevated)] sm:w-96">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
                 <span className="text-sm font-semibold text-[var(--text-primary)]">
-                  Workspace Updates
+                  Notifications
                 </span>
-                {unreadCount > 0 ? (
-                  <button
-                    type="button"
-                    onClick={markAllNoticesRead}
-                    className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
-                  >
-                    Mark all read
-                  </button>
-                ) : (
-                  <span className="text-xs text-[var(--text-muted)]">
-                    All caught up
-                  </span>
-                )}
+                <div className="flex items-center gap-3 text-xs">
+                  {unreadCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={markAllRead}
+                      className="font-medium text-[var(--accent-primary)] hover:underline whitespace-nowrap shrink-0"
+                    >
+                      Mark all read
+                    </button>
+                  ) : null}
+                  {notifications.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={clearNotifications}
+                      aria-label="Clear notifications"
+                      className="inline-flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] whitespace-nowrap shrink-0"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>Clear</span>
+                    </button>
+                  ) : null}
+                </div>
               </div>
 
-              <div className="mt-3 space-y-3">
-                {notices.map((notice) => (
-                  <div
-                    key={notice.id}
-                    className={`rounded-[var(--radius-md)] p-2.5 text-xs ${
-                      notice.read
-                        ? 'bg-transparent text-[var(--text-secondary)]'
-                        : 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium">{notice.title}</span>
-                      <span className="text-[11px] text-[var(--text-muted)]">
-                        {notice.timestampLabel}
-                      </span>
+              <div className="mt-3 max-h-80 space-y-2 overflow-y-auto pr-0.5">
+                {notifications.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-[var(--text-muted)]">
+                    No notifications yet.
+                  </p>
+                ) : (
+                  notifications.slice(0, 20).map((notice) => (
+                    <div
+                      key={notice.id}
+                      className={`group flex items-start gap-2.5 rounded-[var(--radius-md)] p-2.5 text-xs ${
+                        notice.read
+                          ? 'bg-transparent text-[var(--text-secondary)]'
+                          : 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {renderToneIcon(notice.tone)}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-medium">
+                            {notice.title}
+                          </span>
+                          <span className="shrink-0 font-mono-tabular text-[11px] text-[var(--text-muted)]">
+                            {formatShortDate(notice.createdAt)}
+                          </span>
+                        </div>
+                        <p className="mt-1 leading-relaxed text-[var(--text-secondary)]">
+                          {notice.message}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => dismissNotification(notice.id)}
+                        aria-label={`Dismiss ${notice.title}`}
+                        className="rounded p-0.5 text-[var(--text-muted)] opacity-0 transition-opacity hover:text-[var(--text-primary)] group-hover:opacity-100 focus-visible:opacity-100"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
                     </div>
-                    <p className="mt-1 leading-relaxed text-[var(--text-secondary)]">
-                      {notice.detail}
-                    </p>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           ) : null}

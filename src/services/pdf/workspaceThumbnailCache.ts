@@ -20,6 +20,7 @@ interface CachedThumbEntry {
   docId: string;
   width: number;
   height: number;
+  byteSize: number;
 }
 
 interface QueuedRenderTask {
@@ -123,6 +124,20 @@ export function clearAllWorkspaceThumbnails(): void {
   }
 }
 
+export function getWorkspaceThumbnailCacheStats(): {
+  entryCount: number;
+  estimatedBytes: number;
+} {
+  let estimatedBytes = 0;
+  for (const entry of thumbnailCache.values()) {
+    estimatedBytes += entry.byteSize;
+  }
+  return {
+    entryCount: thumbnailCache.size,
+    estimatedBytes,
+  };
+}
+
 async function renderThumbnailFromProxy(
   proxy: PDFDocumentProxy,
   docId: string,
@@ -192,14 +207,17 @@ async function renderThumbnailFromProxy(
                 docId,
                 width: Math.round(baseViewport.width),
                 height: Math.round(baseViewport.height),
+                byteSize: blob.size,
               });
             } else {
+              const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
               resolve({
-                url: canvas.toDataURL('image/jpeg', 0.86),
+                url: dataUrl,
                 isObjectUrl: false,
                 docId,
                 width: Math.round(baseViewport.width),
                 height: Math.round(baseViewport.height),
+                byteSize: dataUrl.length,
               });
             }
           },
@@ -207,12 +225,14 @@ async function renderThumbnailFromProxy(
           0.86
         );
       } else {
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
         resolve({
-          url: canvas.toDataURL('image/jpeg', 0.86),
+          url: dataUrl,
           isObjectUrl: false,
           docId,
           width: Math.round(baseViewport.width),
           height: Math.round(baseViewport.height),
+          byteSize: dataUrl.length,
         });
       }
     });

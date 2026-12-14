@@ -1,8 +1,12 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, X } from 'lucide-react';
 import { DocumentTabs } from '@/src/components/document/DocumentTabs';
 import { useDocumentImport } from '@/src/hooks/useDocumentImport';
 import { usePDFDocument } from '@/src/hooks/usePDFDocument';
-import { closePdfDocument } from '@/src/services/pdf/pdfLoader';
+import {
+  assessLargePdfWarning,
+  closePdfDocument,
+} from '@/src/services/pdf/pdfLoader';
 import { useDocumentsStore, useViewerStore } from '@/src/stores';
 import type { ZoomMode } from '@/src/types';
 import { DocumentInfoPanel } from './DocumentInfoPanel';
@@ -36,6 +40,12 @@ export const PDFViewer: React.FC = () => {
 
   const { pdfDoc, loading, progress, error } = usePDFDocument(activeDoc);
   const totalPages = pdfDoc?.numPages ?? activeDoc?.pageCount ?? 0;
+  const [dismissedLargeDocId, setDismissedLargeDocId] = useState<string | null>(
+    null
+  );
+  const largePdfWarning = activeDoc
+    ? assessLargePdfWarning(activeDoc.sizeBytes, totalPages)
+    : null;
 
   const handleResolvedScaleChange = useCallback(
     (resolvedScale: number) => {
@@ -178,6 +188,24 @@ export const PDFViewer: React.FC = () => {
           void closePdfDocument(activeTab.docId);
         }}
       />
+
+      {largePdfWarning?.isLarge &&
+      dismissedLargeDocId !== activeDoc.id ? (
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-1.5 text-xs text-[var(--text-secondary)]">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--warning-fg)]" />
+            <span className="truncate">{largePdfWarning.advisory}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDismissedLargeDocId(activeDoc.id)}
+            aria-label="Dismiss large PDF notice"
+            className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : null}
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <ThumbnailSidebar

@@ -1,5 +1,7 @@
+export * from './appError';
 export * from './compression';
 export * from './document';
+export * from './exportManager';
 export * from './merge';
 export * from './metadata';
 export * from './navigation';

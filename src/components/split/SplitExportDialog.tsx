@@ -10,6 +10,11 @@ import {
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Switch } from '@/src/components/ui/Switch';
+import {
+  recordDirectToolExportFailure,
+  recordDirectToolExportSuccess,
+  validatePdfOutputBackend,
+} from '@/src/services/pdf/exportManagerService';
 import { revealFileInFolder } from '@/src/services/pdf/mergeService';
 import {
   cancelRustSplit,
@@ -21,6 +26,8 @@ import {
 import { isTauriRuntime } from '@/src/services/tauriBridge';
 import {
   useDocumentsStore,
+  useExportStore,
+  useNotificationStore,
   usePreferencesStore,
   useSplitStore,
   useUIStore,
@@ -65,6 +72,9 @@ export const SplitExportDialog: React.FC<SplitExportDialogProps> = ({
     (s) => s.defaultExportDirectory
   );
   const addHistoryEntry = useDocumentsStore((s) => s.addHistoryEntry);
+  const enqueueExportJob = useExportStore((s) => s.enqueueExportJob);
+  const setManagerOpen = useExportStore((s) => s.setManagerOpen);
+  const notify = useNotificationStore((s) => s.notify);
   const showToast = useUIStore((s) => s.showToast);
 
   const [singleFileSavePath, setSingleFileSavePath] = useState('');
@@ -209,6 +219,15 @@ export const SplitExportDialog: React.FC<SplitExportDialogProps> = ({
         (evt) => updateSplitProgress(evt)
       );
 
+      const firstFile = summary.generatedFiles[0];
+      const report = firstFile
+        ? await validatePdfOutputBackend({
+            outputPath: firstFile.filePath,
+            operationType: isSingleExtraction ? 'extract' : 'split',
+            expectedPageCount: firstFile.pageCount,
+          })
+        : null;
+
       completeSplit(summary);
 
       const generatedNames = summary.generatedFiles.map((f) => f.fileName);
@@ -220,13 +239,14 @@ export const SplitExportDialog: React.FC<SplitExportDialogProps> = ({
           generatedNames.length === 1
             ? generatedNames[0]
             : `${generatedNames.length} PDF files (${generatedNames[0]}...)`,
-        outputPath: summary.generatedFiles[0]?.filePath,
+        outputPath: firstFile?.filePath,
         outputDirectory: summary.outputDirectory,
         outputPaths: summary.generatedFiles.map((f) => f.filePath),
         generatedFileCount: summary.totalOutputFiles,
         sourceCount: 1,
         outputPageCount: summary.totalPagesProcessed,
         outputSizeBytes: summary.totalOutputBytes,
+        verificationPassed: summary.validated && (report ? report.valid : true),
         timestamp: new Date().toISOString(),
         status: 'Completed',
         sizeDeltaLabel: `${summary.totalOutputFiles} ${
@@ -235,6 +255,24 @@ export const SplitExportDialog: React.FC<SplitExportDialogProps> = ({
           summary.totalOutputBytes
         )}`,
         isDemoData: false,
+      });
+
+      recordDirectToolExportSuccess({
+        operation: isSingleExtraction ? 'extract' : 'split',
+        sourceNames: [sourceDocument.name],
+        sourcePaths: [sourceDocument.filePath],
+        outputFileName:
+          generatedNames.length === 1
+            ? generatedNames[0]
+            : `${generatedNames.length} split PDFs`,
+        outputDirectory: summary.outputDirectory,
+        outputPath: firstFile?.filePath ?? summary.outputDirectory,
+        outputPaths: summary.generatedFiles.map((f) => f.filePath),
+        pageCount: summary.totalPagesProcessed,
+        sizeBytes: summary.totalOutputBytes,
+        verified: summary.validated && (report ? report.valid : true),
+        warnings: [...summary.warnings, ...(report?.warnings ?? [])],
+        validationReport: report,
       });
 
       showToast(
@@ -256,7 +294,115 @@ export const SplitExportDialog: React.FC<SplitExportDialogProps> = ({
         err instanceof Error ? err.message : 'PDF split operation failed.';
       const isCancelled = msg.toLowerCase().includes('cancel');
       failSplit(isCancelled ? 'cancelled' : 'error', msg);
+      recordDirectToolExportFailure({
+        operation: isSingleExtraction ? 'extract' : 'split',
+        sourceNames: [sourceDocument.name],
+        sourcePaths: [sourceDocument.filePath],
+        outputFileName: activeGroups[0]?.name ?? 'PDFusion_Split.pdf',
+        outputDirectory: finalOutputDir,
+        outputPath: finalSingleFilePath || finalOutputDir,
+        error: err,
+      });
     }
+  };
+
+  const handleQueueSplit = () => {
+    if (activeGroups.length === 0) return;
+    const op = isSingleExtraction ? 'extract' : 'split';
+    const docSnap = { ...sourceDocument };
+    const groupsSnap = [...activeGroups];
+    const dirSnap = resolvedDirectory;
+    const outFileSnap = singleFileSavePath;
+    const settingsSnap = { ...exportSettings };
+    const modeSnap = splitMode;
+    const rangesSnap = pageRangesInput;
+    const preserveSnap = preserveRangeOrder;
+    const intervalSnap = splitInterval;
+    const countSnap = groupCount;
+
+    enqueueExportJob({
+      operation: op,
+      sourceNames: [docSnap.name],
+      sourcePaths: [docSnap.filePath],
+      outputFileName:
+        groupsSnap.length === 1
+          ? groupsSnap[0].name
+          : `${groupsSnap.length} split PDFs`,
+      outputDirectory: dirSnap,
+      outputPath: outFileSnap || `${dirSnap.replace(/\/+$/, '')}/${groupsSnap[0]?.name ?? 'split.pdf'}`,
+      executor: async (_job, { reportProgress }) => {
+        const summary = await executeRustSplit(
+          {
+            mode: modeSnap,
+            sourcePath: docSnap.filePath,
+            password: docSnap.sessionPassword,
+            outputFilePath: outFileSnap || undefined,
+            outputDirectory: dirSnap,
+            filenamePrefix: settingsSnap.filenamePrefix,
+            rangeExpression: rangesSnap,
+            preserveRangeOrder: preserveSnap,
+            interval: intervalSnap,
+            groupCount: countSnap,
+            overwrite: settingsSnap.overwriteConfirmed,
+            groups: groupsSnap,
+          },
+          (evt) =>
+            reportProgress({
+              stage: evt.stage,
+              percent: evt.percent,
+              indeterminate: false,
+              message: evt.message,
+            })
+        );
+        const first = summary.generatedFiles[0];
+        const report = first
+          ? await validatePdfOutputBackend({
+              outputPath: first.filePath,
+              operationType: op,
+              expectedPageCount: first.pageCount,
+            })
+          : undefined;
+        addHistoryEntry({
+          id: `split-q-${Date.now()}`,
+          operation: 'Split PDF',
+          sourceNames: [docSnap.name],
+          outputName:
+            summary.generatedFiles.length === 1
+              ? summary.generatedFiles[0].fileName
+              : `${summary.totalOutputFiles} PDF files`,
+          outputPath: first?.filePath,
+          outputDirectory: summary.outputDirectory,
+          outputPaths: summary.generatedFiles.map((f) => f.filePath),
+          generatedFileCount: summary.totalOutputFiles,
+          sourceCount: 1,
+          outputPageCount: summary.totalPagesProcessed,
+          outputSizeBytes: summary.totalOutputBytes,
+          verificationPassed: summary.validated && (report ? report.valid : true),
+          timestamp: new Date().toISOString(),
+          status: 'Completed',
+          sizeDeltaLabel: `${summary.totalOutputFiles} files · ${summary.totalPagesProcessed} pages`,
+          isDemoData: false,
+        });
+        return {
+          outputPath: first?.filePath ?? summary.outputDirectory,
+          outputPaths: summary.generatedFiles.map((f) => f.filePath),
+          outputDirectory: summary.outputDirectory,
+          outputFileName: first?.fileName ?? 'Split PDFs',
+          fileSizeBytes: summary.totalOutputBytes,
+          pageCount: summary.totalPagesProcessed,
+          verified: summary.validated && (report ? report.valid : true),
+          validationReport: report,
+          warnings: [...summary.warnings, ...(report?.warnings ?? [])],
+        };
+      },
+    });
+    notify({
+      tone: 'info',
+      title: 'Added Split to Queue',
+      message: `${groupsSnap.length} split output(s) queued in Export Manager.`,
+    });
+    onClose();
+    setManagerOpen(true);
   };
 
   return (
@@ -576,7 +722,7 @@ export const SplitExportDialog: React.FC<SplitExportDialogProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-3">
               <Button
                 variant="secondary"
                 size="sm"
@@ -587,6 +733,16 @@ export const SplitExportDialog: React.FC<SplitExportDialogProps> = ({
               >
                 Cancel
               </Button>
+              {runningTauri ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={activeGroups.length === 0}
+                  onClick={handleQueueSplit}
+                >
+                  Add to Queue
+                </Button>
+              ) : null}
               <Button
                 variant="primary"
                 size="sm"

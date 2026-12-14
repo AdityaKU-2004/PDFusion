@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { ImportErrorDialog } from '@/src/components/dialogs/ImportErrorDialog';
 import { PasswordDialog } from '@/src/components/dialogs/PasswordDialog';
 import { GlobalDragDropOverlay } from '@/src/components/document/GlobalDragDropOverlay';
+import { ExportManagerModal } from '@/src/components/export/ExportManagerModal';
 import { Header } from '@/src/components/header/Header';
 import { Sidebar } from '@/src/components/sidebar/Sidebar';
 import { ToastHost } from '@/src/components/ui/ToastHost';
@@ -62,6 +63,7 @@ export const AppLayout: React.FC = () => {
         onCancel={cancelPasswordPrompt}
       />
       <ImportErrorDialog errors={importErrors} onClose={clearImportErrors} />
+      <ExportManagerModal />
       <ToastHost />
     </div>
   );

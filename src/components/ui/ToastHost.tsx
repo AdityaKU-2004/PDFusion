@@ -1,19 +1,26 @@
 import React, { useEffect } from 'react';
-import { CheckCircle2, Info, X } from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  Info,
+  X,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useUIStore } from '@/src/stores';
+import { useNotificationStore } from '@/src/stores';
 
 export const ToastHost: React.FC = () => {
-  const toast = useUIStore((s) => s.toast);
-  const dismissToast = useUIStore((s) => s.dismissToast);
+  const activeToast = useNotificationStore((s) => s.activeToast);
+  const dismissToast = useNotificationStore((s) => s.dismissToast);
 
   useEffect(() => {
-    if (!toast) return;
+    if (!activeToast) return;
+    const duration = activeToast.tone === 'error' ? 5400 : 3800;
     const timer = window.setTimeout(() => {
       dismissToast();
-    }, 3600);
+    }, duration);
     return () => window.clearTimeout(timer);
-  }, [toast, dismissToast]);
+  }, [activeToast, dismissToast]);
 
   return (
     <div
@@ -21,21 +28,36 @@ export const ToastHost: React.FC = () => {
       className="pointer-events-none fixed bottom-5 right-5 z-50 flex max-w-sm flex-col gap-2"
     >
       <AnimatePresence>
-        {toast ? (
+        {activeToast ? (
           <motion.div
-            key={toast.id}
+            key={activeToast.id}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
             transition={{ duration: 0.16 }}
-            className="pointer-events-auto flex items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 text-sm text-[var(--text-primary)] shadow-[var(--shadow-elevated)]"
+            className="pointer-events-auto flex items-start gap-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 text-sm text-[var(--text-primary)] shadow-[var(--shadow-elevated)]"
           >
-            {toast.tone === 'success' ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--success-fg)]" />
+            {activeToast.tone === 'success' ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--success-fg)]" />
+            ) : activeToast.tone === 'warning' ? (
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning-fg)]" />
+            ) : activeToast.tone === 'error' ? (
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger-fg)]" />
             ) : (
-              <Info className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
             )}
-            <span className="flex-1 leading-snug">{toast.message}</span>
+
+            <div className="min-w-0 flex-1">
+              {activeToast.title ? (
+                <p className="text-xs font-semibold text-[var(--text-primary)]">
+                  {activeToast.title}
+                </p>
+              ) : null}
+              <p className="mt-0.5 text-xs leading-snug text-[var(--text-secondary)]">
+                {activeToast.message}
+              </p>
+            </div>
+
             <button
               type="button"
               onClick={dismissToast}

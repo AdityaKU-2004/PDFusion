@@ -213,6 +213,9 @@ interface WorkspaceState {
     message: string
   ) => void;
   resetWorkspaceExportStatus: () => void;
+  restoreRecoverySnapshot: (
+    snapshot: import('@/src/types').WorkspaceRecoverySnapshot
+  ) => void;
   clearWorkspace: () => void;
 }
 
@@ -1232,6 +1235,71 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           processingError: null,
           processingProgress: DEFAULT_PROGRESS,
         }),
+
+      restoreRecoverySnapshot: (snapshot) => {
+        const restoredDocs: WorkspaceDocumentEntry[] = snapshot.documents.map(
+          (doc) => {
+            const pages: WorkspacePageReference[] = doc.pages.map((p) => ({
+              id: p.id,
+              sourceDocumentId: p.sourceDocumentId,
+              sourceFilePath: p.sourceFilePath,
+              sourceFileName: p.sourceFileName,
+              sourcePageNumber: p.sourcePageNumber,
+              baseRotation: normalizeWorkspaceRotation(p.baseRotation),
+              rotationDelta: normalizeWorkspaceRotation(
+                p.rotationDelta
+              ) as RotationAngle,
+              widthPt: p.widthPt > 0 ? p.widthPt : 612,
+              heightPt: p.heightPt > 0 ? p.heightPt : 792,
+              isDuplicate: Boolean(p.isDuplicate),
+              isCrossDocument: Boolean(p.isCrossDocument),
+            }));
+            const initialSnap = buildInitialPageReferences(
+              doc.id,
+              doc.filePath,
+              doc.name,
+              doc.originalPageCount
+            );
+            return {
+              id: doc.id,
+              name: doc.name,
+              customLabel: doc.customLabel ?? null,
+              filePath: doc.filePath,
+              sizeBytes: doc.sizeBytes,
+              originalPageCount: doc.originalPageCount,
+              sourceKind: 'tauri-path',
+              pages,
+              originalSnapshot: initialSnap,
+              modified: doc.modified,
+              fileMissing: !doc.existsOnDisk,
+              passwordProtected: false,
+              coverThumbnailUrl: null,
+              lastUpdatedAt: snapshot.savedAt,
+            };
+          }
+        );
+
+        const missingStartupPaths = restoredDocs
+          .filter((d) => d.fileMissing)
+          .map((d) => d.filePath);
+
+        set({
+          documents: restoredDocs,
+          activeDocumentId:
+            restoredDocs.find((d) => d.id === snapshot.activeDocumentId)?.id ??
+            restoredDocs[0]?.id ??
+            null,
+          viewMode: snapshot.viewMode === 'list' ? 'list' : 'grid',
+          thumbnailSize:
+            snapshot.thumbnailSize === 'small' ||
+            snapshot.thumbnailSize === 'large'
+              ? snapshot.thumbnailSize
+              : 'medium',
+          selectedPageIds: snapshot.selectedPageIds ?? [],
+          lastSelectedPageId: snapshot.selectedPageIds?.[0] ?? null,
+          missingStartupPaths,
+        });
+      },
 
       clearWorkspace: () =>
         set({

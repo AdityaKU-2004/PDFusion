@@ -10,6 +10,11 @@ import {
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Switch } from '@/src/components/ui/Switch';
+import {
+  recordDirectToolExportFailure,
+  recordDirectToolExportSuccess,
+  validatePdfOutputBackend,
+} from '@/src/services/pdf/exportManagerService';
 import { revealFileInFolder } from '@/src/services/pdf/mergeService';
 import {
   cancelRustOrganize,
@@ -18,7 +23,10 @@ import {
 } from '@/src/services/pdf/organizeService';
 import { isTauriRuntime } from '@/src/services/tauriBridge';
 import {
+  sanitizeOutputFileName,
   useDocumentsStore,
+  useExportStore,
+  useNotificationStore,
   useOrganizeStore,
   usePreferencesStore,
   useUIStore,
@@ -60,6 +68,9 @@ export const OrganizeExportDialog: React.FC<OrganizeExportDialogProps> = ({
     (s) => s.defaultExportDirectory
   );
   const addHistoryEntry = useDocumentsStore((s) => s.addHistoryEntry);
+  const enqueueExportJob = useExportStore((s) => s.enqueueExportJob);
+  const setManagerOpen = useExportStore((s) => s.setManagerOpen);
+  const notify = useNotificationStore((s) => s.notify);
   const showToast = useUIStore((s) => s.showToast);
 
   const [isCancelling, setIsCancelling] = useState(false);
@@ -175,6 +186,12 @@ export const OrganizeExportDialog: React.FC<OrganizeExportDialogProps> = ({
         (evt) => updateOrganizeProgress(evt)
       );
 
+      const report = await validatePdfOutputBackend({
+        outputPath: summary.outputPath,
+        operationType: 'organize',
+        expectedPageCount: summary.totalPages,
+      });
+
       completeOrganize(summary);
 
       addHistoryEntry({
@@ -189,12 +206,27 @@ export const OrganizeExportDialog: React.FC<OrganizeExportDialogProps> = ({
         sourceCount: 1,
         outputPageCount: summary.totalPages,
         outputSizeBytes: summary.outputSizeBytes,
+        verificationPassed: summary.validated && report.valid,
         timestamp: new Date().toISOString(),
         status: 'Completed',
         sizeDeltaLabel: `${summary.totalPages} pages · ${formatFileSize(
           summary.outputSizeBytes
         )}`,
         isDemoData: false,
+      });
+
+      recordDirectToolExportSuccess({
+        operation: 'organize',
+        sourceNames: [sourceDocument.name],
+        sourcePaths: [sourceDocument.filePath],
+        outputFileName: summary.outputFileName,
+        outputDirectory: summary.outputDirectory,
+        outputPath: summary.outputPath,
+        pageCount: summary.totalPages,
+        sizeBytes: summary.outputSizeBytes,
+        verified: summary.validated && report.valid,
+        warnings: [...summary.warnings, ...report.warnings],
+        validationReport: report,
       });
 
       showToast(
@@ -211,7 +243,101 @@ export const OrganizeExportDialog: React.FC<OrganizeExportDialogProps> = ({
         err instanceof Error ? err.message : 'PDF organization failed.';
       const isCancelled = msg.toLowerCase().includes('cancel');
       failOrganize(isCancelled ? 'cancelled' : 'error', msg);
+      recordDirectToolExportFailure({
+        operation: 'organize',
+        sourceNames: [sourceDocument.name],
+        sourcePaths: [sourceDocument.filePath],
+        outputFileName: exportSettings.fileName || 'PDFusion_Organized.pdf',
+        outputDirectory: exportSettings.outputDirectory || defaultExportDirectory,
+        outputPath: finalPath,
+        error: err,
+      });
     }
+  };
+
+  const handleQueueOrganize = () => {
+    if (orderedPages.length === 0) return;
+    const cleanName = sanitizeOutputFileName(
+      exportSettings.fileName || 'PDFusion_Organized.pdf'
+    );
+    const dir = (
+      exportSettings.outputDirectory || defaultExportDirectory
+    ).replace(/\/+$/, '');
+    const queuedPath = exportSettings.outputPath.trim() || `${dir}/${cleanName}`;
+    const docSnap = { ...sourceDocument };
+    const pagesSnap = orderedPages.map((p) => ({
+      originalPageNumber: p.originalPageNumber,
+      rotationDelta: p.rotationDelta,
+    }));
+    const overwrite = exportSettings.overwriteConfirmed;
+
+    enqueueExportJob({
+      operation: 'organize',
+      sourceNames: [docSnap.name],
+      sourcePaths: [docSnap.filePath],
+      outputFileName: cleanName,
+      outputDirectory: dir,
+      outputPath: queuedPath,
+      executor: async (job, { reportProgress }) => {
+        const summary = await executeRustOrganize(
+          {
+            sourcePath: docSnap.filePath,
+            outputPath: job.outputPath,
+            overwrite,
+            password: docSnap.sessionPassword,
+            pages: pagesSnap,
+          },
+          (evt) =>
+            reportProgress({
+              stage: evt.stage,
+              percent: evt.percent,
+              indeterminate: false,
+              message: evt.message,
+            })
+        );
+        const report = await validatePdfOutputBackend({
+          outputPath: summary.outputPath,
+          operationType: 'organize',
+          expectedPageCount: summary.totalPages,
+        });
+        addHistoryEntry({
+          id: `organize-q-${Date.now()}`,
+          operation: 'Organize Pages',
+          sourceNames: [docSnap.name],
+          outputName: summary.outputFileName,
+          outputPath: summary.outputPath,
+          outputDirectory: summary.outputDirectory,
+          outputPaths: [summary.outputPath],
+          generatedFileCount: 1,
+          sourceCount: 1,
+          outputPageCount: summary.totalPages,
+          outputSizeBytes: summary.outputSizeBytes,
+          verificationPassed: summary.validated && report.valid,
+          timestamp: new Date().toISOString(),
+          status: 'Completed',
+          sizeDeltaLabel: `${summary.totalPages} pages · ${formatFileSize(summary.outputSizeBytes)}`,
+          isDemoData: false,
+        });
+        return {
+          outputPath: summary.outputPath,
+          outputPaths: [summary.outputPath],
+          outputDirectory: summary.outputDirectory,
+          outputFileName: summary.outputFileName,
+          fileSizeBytes: summary.outputSizeBytes,
+          pageCount: summary.totalPages,
+          verified: summary.validated && report.valid,
+          validationReport: report,
+          warnings: [...summary.warnings, ...report.warnings],
+        };
+      },
+    });
+    notify({
+      tone: 'info',
+      title: 'Added Organize to Queue',
+      message: `${cleanName} queued in Export Manager.`,
+    });
+    onClose();
+    setManagerOpen(true);
   };
 
   return (
@@ -471,7 +597,7 @@ export const OrganizeExportDialog: React.FC<OrganizeExportDialogProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-3">
               <Button
                 variant="secondary"
                 size="sm"
@@ -482,6 +608,16 @@ export const OrganizeExportDialog: React.FC<OrganizeExportDialogProps> = ({
               >
                 Cancel
               </Button>
+              {runningTauri ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={orderedPages.length === 0}
+                  onClick={handleQueueOrganize}
+                >
+                  Add to Queue
+                </Button>
+              ) : null}
               <Button
                 variant="primary"
                 size="sm"

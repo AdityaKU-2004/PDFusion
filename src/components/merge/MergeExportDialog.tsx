@@ -11,6 +11,11 @@ import {
 import { Button } from '@/src/components/ui/Button';
 import { Switch } from '@/src/components/ui/Switch';
 import {
+  recordDirectToolExportFailure,
+  recordDirectToolExportSuccess,
+  validatePdfOutputBackend,
+} from '@/src/services/pdf/exportManagerService';
+import {
   buildMergeRequestPayload,
   cancelRustMerge,
   executeRustMerge,
@@ -20,8 +25,11 @@ import {
 } from '@/src/services/pdf/mergeService';
 import { isTauriRuntime } from '@/src/services/tauriBridge';
 import {
+  sanitizeOutputFileName,
   useDocumentsStore,
+  useExportStore,
   useMergeStore,
+  useNotificationStore,
   usePreferencesStore,
   useUIStore,
 } from '@/src/stores';
@@ -59,6 +67,9 @@ export const MergeExportDialog: React.FC<MergeExportDialogProps> = ({
     (s) => s.defaultExportDirectory
   );
   const addHistoryEntry = useDocumentsStore((s) => s.addHistoryEntry);
+  const enqueueExportJob = useExportStore((s) => s.enqueueExportJob);
+  const setManagerOpen = useExportStore((s) => s.setManagerOpen);
+  const notify = useNotificationStore((s) => s.notify);
   const showToast = useUIStore((s) => s.showToast);
 
   const [isCancelling, setIsCancelling] = useState(false);
@@ -176,10 +187,23 @@ export const MergeExportDialog: React.FC<MergeExportDialogProps> = ({
         updateMergeProgress(progressEvt);
       });
 
+      const validationReport = await validatePdfOutputBackend({
+        outputPath: summary.outputPath,
+        operationType: 'merge',
+        expectedPageCount: summary.totalPages,
+      });
+
       completeMerge(summary);
 
       const usedSourceNames = Array.from(
         new Set(selectedPages.map((p) => p.sourceDocumentName))
+      );
+      const usedSourcePaths = Array.from(
+        new Set(
+          sourceDocuments
+            .filter((d) => usedSourceNames.includes(d.name))
+            .map((d) => d.filePath)
+        )
       );
 
       addHistoryEntry({
@@ -188,13 +212,29 @@ export const MergeExportDialog: React.FC<MergeExportDialogProps> = ({
         sourceNames: usedSourceNames,
         outputName: summary.outputFileName,
         outputPath: summary.outputPath,
+        outputDirectory: outputSettings.outputDirectory,
         sourceCount: summary.sourceDocumentCount,
         outputPageCount: summary.totalPages,
         outputSizeBytes: summary.outputSizeBytes,
+        verificationPassed: summary.validated && validationReport.valid,
         timestamp: new Date().toISOString(),
         status: 'Completed',
         sizeDeltaLabel: `${summary.totalPages} pages · ${formatFileSize(summary.outputSizeBytes)}`,
         isDemoData: false,
+      });
+
+      recordDirectToolExportSuccess({
+        operation: 'merge',
+        sourceNames: usedSourceNames,
+        sourcePaths: usedSourcePaths,
+        outputFileName: summary.outputFileName,
+        outputDirectory: outputSettings.outputDirectory || defaultExportDirectory,
+        outputPath: summary.outputPath,
+        pageCount: summary.totalPages,
+        sizeBytes: summary.outputSizeBytes,
+        verified: summary.validated && validationReport.valid,
+        warnings: [...summary.warnings, ...validationReport.warnings],
+        validationReport,
       });
 
       showToast(
@@ -211,7 +251,113 @@ export const MergeExportDialog: React.FC<MergeExportDialogProps> = ({
         err instanceof Error ? err.message : 'PDF merge failed unexpectedly.';
       const isCancelled = message.toLowerCase().includes('cancel');
       failMerge(isCancelled ? 'cancelled' : 'error', message);
+      recordDirectToolExportFailure({
+        operation: 'merge',
+        sourceNames: Array.from(
+          new Set(selectedPages.map((p) => p.sourceDocumentName))
+        ),
+        sourcePaths: sourceDocuments.map((d) => d.filePath),
+        outputFileName: outputSettings.fileName || 'PDFusion_Merged.pdf',
+        outputDirectory: outputSettings.outputDirectory || defaultExportDirectory,
+        outputPath: targetPath,
+        error: err,
+      });
     }
+  };
+
+  const handleQueueMerge = () => {
+    if (selectedPages.length === 0) return;
+    const cleanFileName = sanitizeOutputFileName(
+      outputSettings.fileName || 'PDFusion_Merged.pdf'
+    );
+    const dir = (
+      outputSettings.outputDirectory || defaultExportDirectory
+    ).replace(/\/+$/, '');
+    const queuedPath = outputSettings.outputPath.trim() || `${dir}/${cleanFileName}`;
+    const usedSourceNames = Array.from(
+      new Set(selectedPages.map((p) => p.sourceDocumentName))
+    );
+    const snapshotPages = [...selectedPages];
+    const snapshotDocs = [...sourceDocuments];
+    const overwrite = outputSettings.overwriteConfirmed;
+
+    enqueueExportJob({
+      operation: 'merge',
+      sourceNames: usedSourceNames,
+      sourcePaths: snapshotDocs.map((d) => d.filePath),
+      outputFileName: cleanFileName,
+      outputDirectory: dir,
+      outputPath: queuedPath,
+      executor: async (job, { reportProgress, signal }) => {
+        const req = buildMergeRequestPayload(
+          snapshotPages,
+          snapshotDocs,
+          job.outputPath,
+          overwrite
+        );
+        const validation = await validateMergeSourcesBackend(req);
+        if (!validation.valid) {
+          throw new Error(
+            validation.errors[0]?.message ?? 'Source validation failed.'
+          );
+        }
+        if (signal.aborted) throw new Error('Merge cancelled.');
+        const summary = await executeRustMerge(req, (evt) => {
+          reportProgress({
+            stage: evt.stage,
+            percent: evt.percent,
+            indeterminate: false,
+            message: evt.message,
+          });
+        });
+        reportProgress({
+          stage: 'verifying',
+          percent: 96,
+          indeterminate: false,
+          message: 'Verifying merged PDF structure...',
+        });
+        const report = await validatePdfOutputBackend({
+          outputPath: summary.outputPath,
+          operationType: 'merge',
+          expectedPageCount: summary.totalPages,
+        });
+        addHistoryEntry({
+          id: `merge-q-${Date.now()}`,
+          operation: 'Merge PDF',
+          sourceNames: usedSourceNames,
+          outputName: summary.outputFileName,
+          outputPath: summary.outputPath,
+          outputDirectory: dir,
+          sourceCount: summary.sourceDocumentCount,
+          outputPageCount: summary.totalPages,
+          outputSizeBytes: summary.outputSizeBytes,
+          verificationPassed: summary.validated && report.valid,
+          timestamp: new Date().toISOString(),
+          status: 'Completed',
+          sizeDeltaLabel: `${summary.totalPages} pages · ${formatFileSize(summary.outputSizeBytes)}`,
+          isDemoData: false,
+        });
+        return {
+          outputPath: summary.outputPath,
+          outputPaths: [summary.outputPath],
+          outputDirectory: dir,
+          outputFileName: summary.outputFileName,
+          fileSizeBytes: summary.outputSizeBytes,
+          pageCount: summary.totalPages,
+          verified: summary.validated && report.valid,
+          validationReport: report,
+          warnings: [...summary.warnings, ...report.warnings],
+        };
+      },
+    });
+
+    notify({
+      tone: 'info',
+      title: 'Added Merge to Queue',
+      message: `${cleanFileName} queued in Export Manager.`,
+    });
+    onClose();
+    setManagerOpen(true);
   };
 
   const handleCancelMerge = async () => {
@@ -483,7 +629,7 @@ export const MergeExportDialog: React.FC<MergeExportDialogProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-3">
               <Button
                 variant="secondary"
                 size="sm"
@@ -494,6 +640,16 @@ export const MergeExportDialog: React.FC<MergeExportDialogProps> = ({
               >
                 Cancel
               </Button>
+              {runningTauri ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={selectedPages.length === 0}
+                  onClick={handleQueueMerge}
+                >
+                  Add to Queue
+                </Button>
+              ) : null}
               <Button
                 variant="primary"
                 size="sm"
