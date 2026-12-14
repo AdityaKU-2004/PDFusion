@@ -16,8 +16,14 @@ pub mod metadata_service;
 #[cfg(test)]
 pub mod metadata_tests;
 pub mod metadata_validation;
+pub mod page_operation_service;
+pub mod page_reference;
 pub mod pdf;
 pub mod pdf_sanitization;
 pub mod pdf_service;
 pub mod security_inspection;
 pub mod signature_inspection;
+pub mod workspace_export;
+pub mod workspace_service;
+#[cfg(test)]
+pub mod workspace_tests;

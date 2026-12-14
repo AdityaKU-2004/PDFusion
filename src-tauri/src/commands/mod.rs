@@ -7,3 +7,4 @@ pub mod metadata_commands;
 pub mod organize_commands;
 pub mod redaction_commands;
 pub mod split_commands;
+pub mod workspace_commands;

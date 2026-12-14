@@ -7,6 +7,7 @@ import {
   Info,
   Layers,
   LayoutDashboard,
+  LayoutGrid,
   Minimize2,
   PanelLeftClose,
   PanelLeftOpen,
@@ -25,6 +26,7 @@ import { SidebarItem } from './SidebarItem';
 
 const ROUTE_ICONS: Record<string, LucideIcon> = {
   dashboard: LayoutDashboard,
+  workspace: LayoutGrid,
   viewer: BookOpen,
   merge: Combine,
   split: Scissors,

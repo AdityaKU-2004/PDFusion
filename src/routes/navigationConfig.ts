@@ -9,6 +9,14 @@ export const APP_ROUTES: NavRouteItem[] = [
     description: 'Overview, quick tools, and recent local PDF documents.',
   },
   {
+    id: 'workspace',
+    label: 'Workspace',
+    path: '/workspace',
+    group: 'main',
+    description: 'Multi-document thumbnail workspace to organize, copy, preview, and compare pages.',
+    breadcrumbParent: 'Workspace',
+  },
+  {
     id: 'viewer',
     label: 'Document Viewer',
     path: '/viewer',

@@ -70,7 +70,8 @@ export interface ProcessingHistoryItem {
     | 'Sanitize PDF'
     | 'Organize Pages'
     | 'Flatten PDF'
-    | 'Redaction';
+    | 'Redaction'
+    | 'Workspace Export';
   sourceNames: string[];
   outputName: string;
   outputPath?: string;

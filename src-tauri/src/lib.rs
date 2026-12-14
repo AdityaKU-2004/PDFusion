@@ -41,6 +41,12 @@ use commands::split_commands::{
     split_pdf_equal_groups, split_pdf_every_page, validate_generated_pdfs,
     validate_split_configuration, SplitCancelState,
 };
+use commands::workspace_commands::{
+    apply_workspace_page_operations, cancel_workspace_operation, copy_pages_between_pdfs,
+    export_workspace_document, export_workspace_pages, get_workspace_document_info,
+    get_workspace_page_references, move_pages_between_pdfs, validate_workspace_export,
+    validate_workspace_operation, WorkspaceCancelState,
+};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -51,6 +57,7 @@ pub fn run() {
         .manage(RedactionCancelState::default())
         .manage(CompressionCancelState::default())
         .manage(MetadataCancelState::default())
+        .manage(WorkspaceCancelState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![
@@ -116,7 +123,17 @@ pub fn run() {
             inspect_pdf_attachments,
             sanitize_pdf,
             validate_sanitized_pdf,
-            cancel_sanitization
+            cancel_sanitization,
+            get_workspace_document_info,
+            get_workspace_page_references,
+            validate_workspace_operation,
+            apply_workspace_page_operations,
+            copy_pages_between_pdfs,
+            move_pages_between_pdfs,
+            export_workspace_pages,
+            export_workspace_document,
+            validate_workspace_export,
+            cancel_workspace_operation
         ])
         .run(tauri::generate_context!())
         .expect("error while running PDFusion desktop application");

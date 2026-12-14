@@ -10,3 +10,4 @@ export { useCompressionStore } from './useCompressionStore';
 export { useMetadataStore } from './useMetadataStore';
 export { useViewerStore, MIN_ZOOM_SCALE, MAX_ZOOM_SCALE } from './useViewerStore';
 export { useUIStore } from './useUIStore';
+export { useWorkspaceStore } from './useWorkspaceStore';

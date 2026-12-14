@@ -7,3 +7,4 @@ pub mod metadata;
 pub mod page_operation;
 pub mod redaction;
 pub mod split;
+pub mod workspace;

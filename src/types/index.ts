@@ -8,3 +8,4 @@ export * from './pdf';
 export * from './preferences';
 export * from './redaction';
 export * from './split';
+export * from './workspace';

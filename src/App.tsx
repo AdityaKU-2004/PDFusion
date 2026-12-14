@@ -25,6 +25,7 @@ import { RedactPdfPage } from '@/src/pages/RedactPDF/RedactPdfPage';
 import { SettingsPage } from '@/src/pages/Settings/SettingsPage';
 import { SplitPdfPage } from '@/src/pages/SplitPDF/SplitPdfPage';
 import { ViewerPage } from '@/src/pages/Viewer/ViewerPage';
+import { WorkspacePage } from '@/src/pages/Workspace/WorkspacePage';
 import {
   applyThemeToDocument,
   useNavigationStore,
@@ -70,6 +71,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<AppLayout />}>
             <Route index element={<DashboardPage />} />
+            <Route path="workspace" element={<WorkspacePage />} />
             <Route path="viewer" element={<ViewerPage />} />
             <Route path="merge" element={<MergePdfPage />} />
             <Route path="split" element={<SplitPdfPage />} />
