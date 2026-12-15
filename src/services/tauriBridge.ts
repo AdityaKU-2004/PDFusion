@@ -17,7 +17,7 @@ export async function getDesktopAppInfo(): Promise<TauriAppInfo> {
   if (!isTauriRuntime()) {
     return {
       name: 'PDFusion',
-      version: '0.1.0',
+      version: '1.0.0',
       identifier: 'com.pdfusion.desktop',
       platform: 'Browser Preview',
       runtime: 'web',
@@ -33,7 +33,7 @@ export async function getDesktopAppInfo(): Promise<TauriAppInfo> {
   } catch {
     return {
       name: 'PDFusion',
-      version: '0.1.0',
+      version: '1.0.0',
       identifier: 'com.pdfusion.desktop',
       platform: 'Desktop',
       runtime: 'tauri',

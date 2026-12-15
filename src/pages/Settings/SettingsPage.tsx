@@ -785,7 +785,7 @@ export const SettingsPage: React.FC = () => {
                   PDFusion
                 </h3>
                 <span className="font-mono-tabular text-xs text-[var(--text-muted)]">
-                  Version 0.1.0
+                  Version 1.0.0
                 </span>
               </div>
               <p className="max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">

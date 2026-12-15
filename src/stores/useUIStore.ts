@@ -26,11 +26,11 @@ interface UIState {
 
 const INITIAL_NOTICES: WorkspaceNotice[] = [
   {
-    id: 'notice-phase1',
-    title: 'Phase 1 workspace ready',
+    id: 'notice-ready',
+    title: 'PDFusion v1.0.0 workspace ready',
     detail:
-      'Navigation, theme persistence, and Tauri 2 shell are active. PDF engines arrive in Phase 2.',
-    timestampLabel: 'Current build',
+      'Merge, split, organize, redact, compress, flatten, and sanitize PDFs locally.',
+    timestampLabel: 'Desktop release',
     read: false,
   },
   {

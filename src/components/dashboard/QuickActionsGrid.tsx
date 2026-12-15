@@ -3,10 +3,12 @@ import {
   ArrowUpRight,
   Combine,
   FileCode2,
+  FolderKanban,
   Layers,
   Minimize2,
   Scissors,
   ShieldOff,
+  Stamp,
   type LucideIcon,
 } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -21,6 +23,13 @@ interface QuickActionItem {
 }
 
 const QUICK_ACTIONS: QuickActionItem[] = [
+  {
+    id: 'workspace',
+    title: 'Thumbnail Workspace',
+    description: 'Open multiple PDFs and visually arrange, copy, or compare pages.',
+    to: '/workspace',
+    icon: FolderKanban,
+  },
   {
     id: 'merge',
     title: 'Merge PDFs',
@@ -58,10 +67,17 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   },
   {
     id: 'metadata',
-    title: 'Remove Metadata',
+    title: 'Metadata & Security',
     description: 'Inspect and strip author, software, and hidden file properties.',
     to: '/metadata',
     icon: FileCode2,
+  },
+  {
+    id: 'flatten',
+    title: 'Flatten PDF',
+    description: 'Bake fillable forms, annotations, and layers into static pages.',
+    to: '/flatten',
+    icon: Stamp,
   },
 ];
 
@@ -80,7 +96,7 @@ export const QuickActionsGrid: React.FC = () => {
         </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {QUICK_ACTIONS.map((action) => {
           const Icon = action.icon;
           return (

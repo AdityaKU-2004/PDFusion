@@ -92,32 +92,41 @@ pub async fn validate_output_pdf(
 
 #[tauri::command]
 pub fn show_in_folder(path: String) -> Result<(), String> {
-    let target = PathBuf::from(&path);
-    if !target.exists() {
-        return Err("File no longer exists at that location.".to_string());
+    if path.trim().is_empty() || path.contains('\0') {
+        return Err("Invalid file path provided.".to_string());
     }
+
+    let raw_target = PathBuf::from(&path);
+    let target = std::fs::canonicalize(&raw_target)
+        .map_err(|_| "File or directory no longer exists at that location.".to_string())?;
 
     #[cfg(target_os = "windows")]
     {
+        let target_str = target.to_string_lossy().into_owned();
         Command::new("explorer")
-            .args(["/select,", &path])
+            .args(["/select,", &target_str])
             .spawn()
             .map_err(|e| format!("Failed to open Explorer: {e}"))?;
     }
 
     #[cfg(target_os = "macos")]
     {
+        let target_str = target.to_string_lossy().into_owned();
         Command::new("open")
-            .args(["-R", &path])
+            .args(["-R", &target_str])
             .spawn()
             .map_err(|e| format!("Failed to open Finder: {e}"))?;
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let parent = target.parent().unwrap_or(&target);
+        let open_dir = if target.is_dir() {
+            target.as_path()
+        } else {
+            target.parent().unwrap_or(target.as_path())
+        };
         Command::new("xdg-open")
-            .arg(parent)
+            .arg(open_dir)
             .spawn()
             .map_err(|e| format!("Failed to open file manager: {e}"))?;
     }

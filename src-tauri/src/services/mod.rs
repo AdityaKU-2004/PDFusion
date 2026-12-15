@@ -27,6 +27,8 @@ pub mod pdf;
 pub mod pdf_sanitization;
 pub mod pdf_service;
 #[cfg(test)]
+pub mod phase10_tests;
+#[cfg(test)]
 pub mod phase9_tests;
 pub mod security_inspection;
 pub mod signature_inspection;

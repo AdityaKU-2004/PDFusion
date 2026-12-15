@@ -408,7 +408,7 @@ export const FlattenPdfPage: React.FC = () => {
             className="hidden"
             onChange={(e) => {
               if (e.target.files) {
-                void importBrowserFile(e.target.files);
+                void importBrowserFile(Array.from(e.target.files));
                 e.target.value = '';
               }
             }}
@@ -424,7 +424,7 @@ export const FlattenPdfPage: React.FC = () => {
               e.preventDefault();
               setWebDropActive(false);
               if (e.dataTransfer.files?.length) {
-                void importBrowserFile(e.dataTransfer.files);
+                void importBrowserFile(Array.from(e.dataTransfer.files));
               }
             }}
             className={`rounded-[var(--radius-md)] border border-dashed p-5 text-center transition-colors ${

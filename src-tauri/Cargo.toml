@@ -1,7 +1,7 @@
 [package]
 name = "pdfusion"
-version = "0.1.0"
-description = "PDFusion is an all-in-one desktop PDF toolkit designed to merge, split, organize, compress, redact, and manage PDF documents locally."
+version = "1.0.0"
+description = "PDFusion is an all-in-one desktop PDF toolkit designed to merge, split, organize, compress, redact, flatten, and manage PDF documents locally."
 authors = ["PDFusion"]
 edition = "2021"
 
@@ -15,7 +15,6 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
-tauri-plugin-fs = "2"
 lopdf = "0.34"
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }

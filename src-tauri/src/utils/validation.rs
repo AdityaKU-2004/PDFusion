@@ -25,6 +25,16 @@ pub fn validate_pdf_path(path: &Path) -> PdfValidationResult {
         .unwrap_or("unknown")
         .to_string();
 
+    if path.to_string_lossy().contains('\0') {
+        return PdfValidationResult {
+            valid: false,
+            code: Some("invalid-path".to_string()),
+            reason: Some("Invalid file path containing null bytes.".to_string()),
+            file_name,
+            size_bytes: 0,
+        };
+    }
+
     if !has_pdf_extension(path) {
         return PdfValidationResult {
             valid: false,

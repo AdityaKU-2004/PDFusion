@@ -7,7 +7,7 @@ import { getDesktopAppInfo, type TauriAppInfo } from '@/src/services/tauriBridge
 export const AboutPage: React.FC = () => {
   const [appInfo, setAppInfo] = useState<TauriAppInfo>({
     name: 'PDFusion',
-    version: '0.1.0',
+    version: '1.0.0',
     identifier: 'com.pdfusion.desktop',
     platform: 'Desktop',
     runtime: 'web',
@@ -112,7 +112,7 @@ export const AboutPage: React.FC = () => {
           <div className="flex items-center justify-between py-3">
             <dt className="text-[var(--text-secondary)]">Version</dt>
             <dd className="font-mono-tabular text-xs text-[var(--text-primary)]">
-              {appInfo.version} (Phase 1 Foundation)
+              v{appInfo.version} · Offline Linux Desktop
             </dd>
           </div>
           <div className="flex items-center justify-between py-3">

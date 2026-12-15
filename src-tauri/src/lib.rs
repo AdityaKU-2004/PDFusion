@@ -18,6 +18,9 @@ use commands::file_commands::{
     check_file_exists, get_file_metadata, get_file_size, get_pdf_file_info, read_pdf_range,
     validate_pdf_file,
 };
+use commands::flatten_commands::{
+    cancel_flatten_operation, flatten_pdf, inspect_flatten_targets, FlattenCancelState,
+};
 use commands::merge_commands::{
     cancel_merge_operation, get_merge_preview_info, get_pdf_page_count, merge_pdfs,
     show_in_folder, validate_merge_sources, validate_output_pdf, MergeCancelState,
@@ -71,6 +74,7 @@ pub fn run() {
         .manage(CompressionCancelState::default())
         .manage(MetadataCancelState::default())
         .manage(WorkspaceCancelState::default())
+        .manage(FlattenCancelState::default())
         .manage(ExportQueueManager::default())
         .manage(TempFileManager::default())
         .setup(|_app| {
@@ -79,8 +83,26 @@ pub fn run() {
             });
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if matches!(
+                event,
+                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+            ) {
+                use std::sync::atomic::Ordering;
+                use tauri::Manager;
+                let app = window.app_handle();
+                app.state::<MergeCancelState>().cancel_flag.store(true, Ordering::SeqCst);
+                app.state::<SplitCancelState>().cancel_flag.store(true, Ordering::SeqCst);
+                app.state::<OrganizeCancelState>().cancel_flag.store(true, Ordering::SeqCst);
+                app.state::<RedactionCancelState>().cancel_flag.store(true, Ordering::SeqCst);
+                app.state::<CompressionCancelState>().cancel_flag.store(true, Ordering::SeqCst);
+                app.state::<MetadataCancelState>().cancel_flag.store(true, Ordering::SeqCst);
+                app.state::<WorkspaceCancelState>().cancel_flag.store(true, Ordering::SeqCst);
+                app.state::<FlattenCancelState>().cancel_flag.store(true, Ordering::SeqCst);
+                let _ = TempFileManager::cleanup_stale_in_app_dir(None, 0);
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![
             get_app_info,
             get_default_export_dir,
@@ -155,6 +177,9 @@ pub fn run() {
             export_workspace_document,
             validate_workspace_export,
             cancel_workspace_operation,
+            inspect_flatten_targets,
+            flatten_pdf,
+            cancel_flatten_operation,
             create_export_job,
             get_export_queue,
             start_export_job,

@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { MOCK_PROCESSING_HISTORY } from '@/src/services/mockDocuments';
 import {
   fetchRecentDocumentsFromBackend,
   persistRecentDocumentToBackend,
@@ -89,7 +88,7 @@ export const useDocumentsStore = create<DocumentsState>()(
   persist(
     (set, get) => ({
       documents: [],
-      history: MOCK_PROCESSING_HISTORY,
+      history: [],
       importErrors: [],
       isImporting: false,
       searchQuery: '',
