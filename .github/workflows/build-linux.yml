@@ -26,6 +26,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            pkg-config \
             build-essential \
             curl \
             wget \
@@ -42,6 +44,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -50,7 +53,6 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            ~/.cargo/bin/
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
@@ -60,7 +62,7 @@ jobs:
             ${{ runner.os }}-cargo-
 
       - name: Install Node dependencies
-        run: npm ci || npm install
+        run: npm ci
 
       - name: TypeScript & lint verification
         run: |
@@ -81,7 +83,12 @@ jobs:
       - name: Inspect and verify generated .deb package
         id: deb_check
         run: |
-          DEB_FILE=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name "*.deb" | head -n 1)
+          DEB_DIR="src-tauri/target/release/bundle/deb"
+          if [ ! -d "$DEB_DIR" ]; then
+            echo "Debian bundle directory not found: $DEB_DIR"
+            exit 1
+          fi
+          DEB_FILE=$(find "$DEB_DIR" -maxdepth 1 -name "*.deb" | head -n 1)
           if [ -z "$DEB_FILE" ]; then
             echo "No .deb artifact was generated!"
             exit 1
