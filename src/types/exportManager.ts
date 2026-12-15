@@ -10,6 +10,7 @@ export type ExportOperationKind =
   | 'edit_metadata'
   | 'remove_metadata'
   | 'sanitize'
+  | 'flatten'
   | 'workspace_export';
 
 export type ExportJobStatus =
@@ -127,6 +128,18 @@ export function getExportCapabilityForOperation(
             ? 'Metadata editing updates Info/XMP dictionaries without altering page content or dimensions.'
             : 'Sanitization strips hidden document metadata, XMP streams, and optional interactive properties.',
       };
+    case 'flatten':
+      return {
+        supportsPageDimensions: true,
+        supportsRotation: true,
+        supportsBookmarks: true,
+        supportsLinks: true,
+        supportsAnnotations: false,
+        supportsMetadata: true,
+        supportsCompatibility: false,
+        caveat:
+          'Flattening bakes interactive AcroForm fields, widgets, annotations, and optional layers permanently into static page content.',
+      };
   }
 }
 
@@ -150,6 +163,8 @@ export function formatExportOperationLabel(op: ExportOperationKind): string {
       return 'Remove Metadata';
     case 'sanitize':
       return 'Sanitize PDF';
+    case 'flatten':
+      return 'Flatten PDF';
     case 'workspace_export':
       return 'Workspace Export';
   }
