@@ -13,7 +13,7 @@ use crate::models::redaction::{
     RedactionPreviewInfo, RedactionPreviewPageInfo, RedactionProgressPayload,
     RedactionRegionInput, RedactionResultSummary, RedactionValidationResult,
     RedactionVerificationReport, SearchPdfBoxFragment, SearchPdfMatchItem, SearchPdfTextRequest,
-    VerifyRedactedPdfRequest,
+    ValidateRedactionRegionsRequest, VerifyRedactedPdfRequest,
 };
 use crate::services::pdf::redaction::image_redaction::redact_content_operations_images;
 use crate::services::pdf::redaction::region_redaction::{

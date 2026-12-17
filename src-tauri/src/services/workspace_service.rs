@@ -2,7 +2,6 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use crate::models::merge::current_iso_timestamp;
 use crate::models::workspace::{
     WorkspaceApplyPagesRequest, WorkspaceCrossDocCopyMoveRequest, WorkspaceCrossDocResult,
     WorkspaceExportResultItem, WorkspaceExportSummary, WorkspacePageReferenceInput,
@@ -14,6 +13,7 @@ use crate::services::page_operation_service::{
 };
 use crate::services::page_reference::inspect_workspace_document;
 use crate::services::pdf::page_extraction::write_and_validate_pdf_atomic;
+use crate::utils::time::current_iso_timestamp;
 
 fn build_single_output_summary(
     output_path: &Path,

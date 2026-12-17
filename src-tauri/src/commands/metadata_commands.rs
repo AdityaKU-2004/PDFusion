@@ -12,18 +12,21 @@ use crate::models::metadata::{
     SignaturesInspectionReport, UpdateMetadataRequest, ValidateSanitizedPdfRequest,
     XmpPropertyEntry,
 };
-use crate::services::attachment_inspection::inspect_pdf_attachments;
+use crate::services::attachment_inspection::inspect_pdf_attachments as svc_inspect_pdf_attachments;
 use crate::services::encryption_inspection::{
-    inspect_pdf_encryption, inspect_pdf_permissions, load_document_maybe_encrypted,
+    inspect_pdf_encryption as svc_inspect_pdf_encryption,
+    inspect_pdf_permissions as svc_inspect_pdf_permissions, load_document_maybe_encrypted,
 };
 use crate::services::metadata_removal::build_removal_preview;
-use crate::services::metadata_service::{get_pdf_metadata as svc_get_pdf_metadata, get_pdf_xmp_metadata as svc_get_pdf_xmp_metadata};
+use crate::services::metadata_service::{
+    get_pdf_metadata as svc_get_pdf_metadata, get_pdf_xmp_metadata as svc_get_pdf_xmp_metadata,
+};
 use crate::services::metadata_validation::validate_sanitized_pdf_output;
 use crate::services::pdf_sanitization::{
     remove_pdf_metadata as svc_remove_pdf_metadata, sanitize_pdf as svc_sanitize_pdf,
     update_pdf_metadata as svc_update_pdf_metadata,
 };
-use crate::services::signature_inspection::inspect_pdf_signatures;
+use crate::services::signature_inspection::inspect_pdf_signatures as svc_inspect_pdf_signatures;
 
 pub struct MetadataCancelState {
     pub cancel_flag: Arc<AtomicBool>,
@@ -131,7 +134,7 @@ pub async fn inspect_pdf_encryption(
     request: InspectMetadataRequest,
 ) -> Result<EncryptionInspectionReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        inspect_pdf_encryption(Path::new(&request.source_path), request.password.as_deref())
+        svc_inspect_pdf_encryption(Path::new(&request.source_path), request.password.as_deref())
     })
     .await
     .map_err(|e| format!("Encryption inspection worker failed: {e}"))?
@@ -142,7 +145,7 @@ pub async fn inspect_pdf_permissions(
     request: InspectMetadataRequest,
 ) -> Result<PermissionsInspectionReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        inspect_pdf_permissions(Path::new(&request.source_path), request.password.as_deref())
+        svc_inspect_pdf_permissions(Path::new(&request.source_path), request.password.as_deref())
     })
     .await
     .map_err(|e| format!("Permissions inspection worker failed: {e}"))?
@@ -153,7 +156,7 @@ pub async fn inspect_pdf_signatures(
     request: InspectMetadataRequest,
 ) -> Result<SignaturesInspectionReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        inspect_pdf_signatures(Path::new(&request.source_path), request.password.as_deref())
+        svc_inspect_pdf_signatures(Path::new(&request.source_path), request.password.as_deref())
     })
     .await
     .map_err(|e| format!("Signature inspection worker failed: {e}"))?
@@ -164,7 +167,7 @@ pub async fn inspect_pdf_attachments(
     request: InspectMetadataRequest,
 ) -> Result<AttachmentsInspectionReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        inspect_pdf_attachments(Path::new(&request.source_path), request.password.as_deref())
+        svc_inspect_pdf_attachments(Path::new(&request.source_path), request.password.as_deref())
     })
     .await
     .map_err(|e| format!("Attachment inspection worker failed: {e}"))?

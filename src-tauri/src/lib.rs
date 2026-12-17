@@ -97,7 +97,7 @@ pub fn run() {
                 app.state::<RedactionCancelState>().cancel_flag.store(true, Ordering::SeqCst);
                 app.state::<CompressionCancelState>().cancel_flag.store(true, Ordering::SeqCst);
                 app.state::<MetadataCancelState>().cancel_flag.store(true, Ordering::SeqCst);
-                app.state::<WorkspaceCancelState>().cancel_flag.store(true, Ordering::SeqCst);
+                app.state::<WorkspaceCancelState>().cancel();
                 app.state::<FlattenCancelState>().cancel_flag.store(true, Ordering::SeqCst);
                 let _ = TempFileManager::cleanup_stale_in_app_dir(None, 0);
             }

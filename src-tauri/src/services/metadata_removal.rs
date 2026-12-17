@@ -422,7 +422,7 @@ pub fn apply_metadata_removal(
     if options.remove_object_metadata_streams {
         let mut obj_meta_ids: Vec<ObjectId> = Vec::new();
         let mut ref_stripped = 0u32;
-        for (&oid, obj) in &mut doc.objects {
+        for (_, obj) in &mut doc.objects {
             match obj {
                 Object::Dictionary(d) => {
                     if let Some(val) = d.remove(b"Metadata") {

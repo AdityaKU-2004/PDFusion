@@ -15,15 +15,8 @@ use crate::utils::pdf_validation::{
     load_validated_lopdf_document, resolve_inherited_attribute, validate_merged_output_file,
     validate_output_destination,
 };
+use crate::utils::time::current_iso_timestamp;
 use crate::utils::validation::validate_pdf_path;
-
-fn current_iso_timestamp() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    format!("unix:{secs}")
-}
 
 fn build_temp_output_path(output_path: &Path) -> PathBuf {
     let parent = output_path.parent().unwrap_or_else(|| Path::new("."));

@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crate::models::merge::current_iso_timestamp;
 use crate::models::workspace::{
     WorkspaceApplyPagesRequest, WorkspaceBulkExportRequest, WorkspaceExportPagesRequest,
     WorkspaceExportResultItem, WorkspaceExportSummary, WorkspaceOperationValidationRequest,
@@ -17,6 +16,7 @@ use crate::services::page_operation_service::{
 use crate::services::pdf::page_extraction::write_and_validate_pdf_atomic;
 use crate::services::workspace_service::execute_apply_workspace_pages;
 use crate::utils::pdf_validation::{validate_output_destination, validate_output_directory};
+use crate::utils::time::current_iso_timestamp;
 
 fn sanitize_output_filename(name: &str, fallback_index: usize) -> String {
     let base = Path::new(name)
