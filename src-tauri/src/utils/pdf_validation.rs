@@ -4,7 +4,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId};
 
 use crate::models::merge::OutputValidationReport;
 use crate::models::split::{ValidateGeneratedPdfCheck, ValidateGeneratedPdfsResult};
-use crate::utils::validation::validate_pdf_path;
+use crate::utils::validation::{validate_pdf_content_file, validate_pdf_path};
 
 pub fn validate_output_directory(output_dir: &Path) -> Result<(), String> {
     if !output_dir.exists() {
@@ -159,7 +159,7 @@ pub fn validate_merged_output_file(
         return Err("Generated output PDF is empty (0 bytes).".to_string());
     }
 
-    let precheck = validate_pdf_path(output_path);
+    let precheck = validate_pdf_content_file(output_path);
     if !precheck.valid {
         return Err(
             precheck
@@ -223,6 +223,74 @@ pub fn validate_generated_pdfs_list(
         valid: errors.is_empty(),
         checked_count: checks.len() as u32,
         errors,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lopdf::{dictionary, Document, Object, Stream};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn make_temp_dir(label: &str) -> std::path::PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("pdfusion_pdfval_test_{label}_{nonce}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn save_valid_one_page_pdf(path: &Path) {
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let stream_id = doc.add_object(Stream::new(dictionary! {}, b"BT ET".to_vec()));
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+            "Contents" => stream_id,
+        });
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![page_id.into()],
+                "Count" => 1,
+            }),
+        );
+        let catalog_id = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        doc.trailer.set("Root", catalog_id);
+        doc.save(path).unwrap();
+    }
+
+    #[test]
+    fn validates_generated_temp_and_final_pdf_outputs_while_enforcing_import_extension() {
+        let dir = make_temp_dir("generated_temp");
+        let temp_tmp = dir.join(".out.1.pdfusion.tmp");
+        let temp_tmp_pdf = dir.join(".out.2.pdfusion.tmp.pdf");
+        let final_pdf = dir.join("out.pdf");
+
+        save_valid_one_page_pdf(&temp_tmp);
+        save_valid_one_page_pdf(&temp_tmp_pdf);
+        save_valid_one_page_pdf(&final_pdf);
+
+        assert!(validate_merged_output_file(&temp_tmp, 1).is_ok());
+        assert!(validate_merged_output_file(&temp_tmp_pdf, 1).is_ok());
+        assert!(validate_merged_output_file(&final_pdf, 1).is_ok());
+
+        // Page count mismatch and corrupt files still fail
+        assert!(validate_merged_output_file(&temp_tmp_pdf, 2).is_err());
+
+        // Strict import validation continues rejecting non-.pdf extensions
+        assert!(load_validated_lopdf_document(&temp_tmp, None).is_err());
+        assert!(load_validated_lopdf_document(&final_pdf, None).is_ok());
+
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 

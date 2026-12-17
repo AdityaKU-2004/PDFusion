@@ -40,5 +40,5 @@ pub fn build_temp_pdf_path(target_output_path: &Path) -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    parent.join(format!(".{stem}.{nonce}.pdfusion.tmp"))
+    parent.join(format!(".{stem}.{nonce}.pdfusion.tmp.pdf"))
 }

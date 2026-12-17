@@ -192,5 +192,10 @@ impl TempFileManager {
 }
 
 pub fn is_pdfusion_owned_temp_filename(name: &str) -> bool {
-    name.ends_with(TEMP_FILE_SUFFIX) || (name.starts_with('.') && name.ends_with(".pdfusion.tmp"))
+    name.ends_with(TEMP_FILE_SUFFIX)
+        || (name.starts_with('.')
+            && (name.ends_with(".pdfusion.tmp")
+                || name.ends_with(".pdfusion.tmp.pdf")
+                || name.ends_with(".pdfusion-meta.tmp.pdf")
+                || name.ends_with(".pdfusion-cmp.tmp.pdf")))
 }

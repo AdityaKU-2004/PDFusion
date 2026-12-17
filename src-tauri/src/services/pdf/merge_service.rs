@@ -28,7 +28,7 @@ fn build_temp_output_path(output_path: &Path) -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    parent.join(format!(".{stem}.{nonce}.pdfusion.tmp"))
+    parent.join(format!(".{stem}.{nonce}.pdfusion.tmp.pdf"))
 }
 
 fn check_cancelled(cancel_flag: &AtomicBool, temp_path: Option<&Path>) -> Result<(), String> {

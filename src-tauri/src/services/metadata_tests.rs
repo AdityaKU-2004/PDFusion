@@ -223,8 +223,12 @@ fn test_metadata_extraction_and_conflict_detection() {
     assert!(meta.document_id_present);
     assert_eq!(meta.custom_fields.len(), 1);
     assert_eq!(meta.custom_fields[0].key, "CustomDepartment");
-    assert_eq!(meta.conflicts.len(), 1);
-    assert_eq!(meta.conflicts[0].field, "Title");
+    assert_eq!(meta.conflicts.len(), 2);
+    assert!(meta.conflicts.iter().any(|c| c.field == "Title"));
+    assert!(meta
+        .conflicts
+        .iter()
+        .any(|c| c.field == "Creator Application"));
 
     let xmp = get_pdf_xmp_metadata(&src, None).expect("inspect xmp");
     assert!(xmp.iter().any(|p| p.prefix == "xmp" && p.property == "CreatorTool"));
@@ -504,3 +508,141 @@ fn test_cancellation_and_malformed_pdf_safety() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_matching_info_xmp_yields_zero_conflicts_and_no_double_counting() {
+    let dir = make_temp_dir("matching_xmp");
+    let src = dir.join("consistent.pdf");
+
+    let mut doc = Document::with_version("1.5");
+    let pages_id = doc.new_object_id();
+    let content_id = doc.add_object(Stream::new(dictionary! {}, b"BT ET".to_vec()));
+    let page_id = doc.add_object(dictionary! {
+        "Type" => "Page",
+        "Parent" => pages_id,
+        "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+        "Contents" => content_id,
+    });
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![page_id.into()],
+            "Count" => 1,
+        }),
+    );
+
+    let xmp_xml = r#"<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description rdf:about=""
+      xmlns:dc="http://purl.org/dc/elements/1.1/"
+      xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+      xmp:CreatorTool="PDFusion Test Suite">
+      <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Consistent Title</rdf:li></rdf:Alt></dc:title>
+      <dc:creator><rdf:Seq><rdf:li>Jane Doe</rdf:li></rdf:Seq></dc:creator>
+      <xmp:CreatorTool>PDFusion Test Suite</xmp:CreatorTool>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>"#;
+    let xmp_id = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "Metadata",
+            "Subtype" => "XML",
+        },
+        xmp_xml.as_bytes().to_vec(),
+    ));
+    let catalog_id = doc.add_object(dictionary! {
+        "Type" => "Catalog",
+        "Pages" => pages_id,
+        "Metadata" => Object::Reference(xmp_id),
+    });
+    let info_id = doc.add_object(dictionary! {
+        "Title" => Object::string_literal("Consistent Title"),
+        "Author" => Object::string_literal("Jane Doe"),
+        "Creator" => Object::string_literal("PDFusion Test Suite"),
+    });
+    doc.trailer.set("Root", catalog_id);
+    doc.trailer.set("Info", Object::Reference(info_id));
+    doc.save(&src).expect("save matching xmp PDF");
+
+    let meta = get_pdf_metadata(&src, None).expect("inspect consistent metadata");
+    assert!(
+        meta.conflicts.is_empty(),
+        "matching Info and XMP values should produce zero conflicts, got: {:?}",
+        meta.conflicts
+    );
+    let xmp = get_pdf_xmp_metadata(&src, None).expect("inspect xmp");
+    let creator_tool_entries = xmp
+        .iter()
+        .filter(|p| p.prefix == "xmp" && p.property == "CreatorTool")
+        .count();
+    assert_eq!(creator_tool_entries, 1);
+
+    let sec = inspect_pdf_security(&src, None).expect("inspect clean security");
+    assert!(!sec.has_java_script);
+    assert!(!sec.has_open_action);
+    assert!(!sec.has_external_links_or_uri);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_indirect_open_action_and_names_javascript_detection() {
+    let dir = make_temp_dir("indirect_js");
+    let src = dir.join("indirect_js.pdf");
+
+    let mut doc = Document::with_version("1.5");
+    let pages_id = doc.new_object_id();
+    let content_id = doc.add_object(Stream::new(dictionary! {}, b"BT ET".to_vec()));
+    let page_id = doc.add_object(dictionary! {
+        "Type" => "Page",
+        "Parent" => pages_id,
+        "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+        "Contents" => content_id,
+    });
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![page_id.into()],
+            "Count" => 1,
+        }),
+    );
+
+    let open_action_id = doc.add_object(dictionary! {
+        "S" => "JavaScript",
+        "JS" => Object::string_literal("app.beep(0);"),
+    });
+    let named_js_action_id = doc.add_object(dictionary! {
+        "S" => "JavaScript",
+        "JS" => Object::string_literal("console.println('named');"),
+    });
+    let js_tree_id = doc.add_object(dictionary! {
+        "Names" => vec![
+            Object::string_literal("InitScript"),
+            Object::Reference(named_js_action_id),
+        ],
+    });
+    let names_id = doc.add_object(dictionary! {
+        "JavaScript" => Object::Reference(js_tree_id),
+    });
+    let catalog_id = doc.add_object(dictionary! {
+        "Type" => "Catalog",
+        "Pages" => pages_id,
+        "OpenAction" => Object::Reference(open_action_id),
+        "Names" => Object::Reference(names_id),
+    });
+    doc.trailer.set("Root", catalog_id);
+    doc.save(&src).expect("save indirect js PDF");
+
+    let sec = inspect_pdf_security(&src, None).expect("inspect indirect js security");
+    assert!(sec.has_open_action);
+    assert!(sec.has_java_script);
+    assert!(!sec.active_content_executed);
+    assert!(sec.java_script_count >= 2);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+

@@ -117,41 +117,102 @@ pub fn inspect_security_from_doc(
                         .max(1);
                 }
 
-                if let Some(names_dict) =
-                    catalog.get(b"Names").ok().and_then(|o| resolve_dict(doc, o))
-                {
-                    if names_dict.has(b"JavaScript") {
-                        java_script_count = java_script_count.saturating_add(1);
-                    }
-                }
             }
         }
 
-        // Scan dictionaries passively without ever executing active content
-        for (_, obj) in &doc.objects {
-            let dict = match obj {
-                Object::Dictionary(d) => d,
-                Object::Stream(s) => &s.dict,
-                _ => continue,
-            };
-
-            if dict.has(b"JS") || dict.has(b"JavaScript") {
-                java_script_count = java_script_count.saturating_add(1);
+        // Scan top-level and inline nested dictionaries passively without executing active content
+        fn scan_inline_dict(
+            dict: &lopdf::Dictionary,
+            java_script_count: &mut u32,
+            external_uri_count: &mut u32,
+            launch_action_count: &mut u32,
+            additional_actions_count: &mut u32,
+            piece_info_count: &mut u32,
+        ) {
+            let is_js_action = dict
+                .get(b"S")
+                .and_then(|o| o.as_name_str())
+                .map(|s| s == "JavaScript")
+                .unwrap_or(false);
+            if dict.has(b"JS") || dict.has(b"JavaScript") || is_js_action {
+                *java_script_count = java_script_count.saturating_add(1);
             }
             if let Ok(s_name) = dict.get(b"S").and_then(|o| o.as_name_str()) {
                 match s_name {
-                    "JavaScript" => java_script_count = java_script_count.saturating_add(1),
-                    "URI" => external_uri_count = external_uri_count.saturating_add(1),
-                    "Launch" => launch_action_count = launch_action_count.saturating_add(1),
+                    "URI" => *external_uri_count = external_uri_count.saturating_add(1),
+                    "Launch" => *launch_action_count = launch_action_count.saturating_add(1),
                     _ => {}
                 }
             }
             if dict.has(b"AA") {
-                additional_actions_count = additional_actions_count.saturating_add(1);
+                *additional_actions_count = additional_actions_count.saturating_add(1);
             }
             if dict.has(b"PieceInfo") {
-                piece_info_count = piece_info_count.saturating_add(1);
+                *piece_info_count = piece_info_count.saturating_add(1);
             }
+
+            for (_, val) in dict.iter() {
+                scan_inline_object(
+                    val,
+                    java_script_count,
+                    external_uri_count,
+                    launch_action_count,
+                    additional_actions_count,
+                    piece_info_count,
+                );
+            }
+        }
+
+        fn scan_inline_object(
+            obj: &Object,
+            java_script_count: &mut u32,
+            external_uri_count: &mut u32,
+            launch_action_count: &mut u32,
+            additional_actions_count: &mut u32,
+            piece_info_count: &mut u32,
+        ) {
+            match obj {
+                Object::Dictionary(d) => scan_inline_dict(
+                    d,
+                    java_script_count,
+                    external_uri_count,
+                    launch_action_count,
+                    additional_actions_count,
+                    piece_info_count,
+                ),
+                Object::Stream(s) => scan_inline_dict(
+                    &s.dict,
+                    java_script_count,
+                    external_uri_count,
+                    launch_action_count,
+                    additional_actions_count,
+                    piece_info_count,
+                ),
+                Object::Array(items) => {
+                    for item in items {
+                        scan_inline_object(
+                            item,
+                            java_script_count,
+                            external_uri_count,
+                            launch_action_count,
+                            additional_actions_count,
+                            piece_info_count,
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        for (_, obj) in &doc.objects {
+            scan_inline_object(
+                obj,
+                &mut java_script_count,
+                &mut external_uri_count,
+                &mut launch_action_count,
+                &mut additional_actions_count,
+                &mut piece_info_count,
+            );
         }
 
         for (_, page_id) in doc.get_pages() {

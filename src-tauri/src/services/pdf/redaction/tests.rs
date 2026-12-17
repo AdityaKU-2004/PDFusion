@@ -166,8 +166,48 @@ fn create_sensitive_test_pdf(path: &Path) {
         },
     });
     doc.trailer.set("Root", catalog_id);
-    doc.trailer.set("Prev", 123);
+    let next_obj_num = doc.max_id + 1;
     doc.save(path).unwrap();
+    append_valid_incremental_revision(path, catalog_id.0, catalog_id.1, next_obj_num);
+}
+
+fn append_valid_incremental_revision(
+    path: &Path,
+    catalog_num: u32,
+    catalog_gen: u16,
+    new_obj_num: u32,
+) {
+    let mut bytes = std::fs::read(path).unwrap();
+    let startxref_marker = b"startxref";
+    let marker_pos = bytes
+        .windows(startxref_marker.len())
+        .rposition(|w| w == startxref_marker)
+        .expect("saved PDF must contain startxref");
+    let after_marker = &bytes[marker_pos + startxref_marker.len()..];
+    let prev_xref_offset: usize = std::str::from_utf8(after_marker)
+        .unwrap()
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && line.bytes().all(|b| b.is_ascii_digit()))
+        .expect("startxref offset line")
+        .parse()
+        .expect("parse startxref integer");
+
+    if !bytes.ends_with(b"\n") {
+        bytes.push(b'\n');
+    }
+    let obj_offset = bytes.len();
+    let info_obj = format!(
+        "{new_obj_num} 0 obj\n<<\n/Creator (PDFusionIncrementalTest)\n>>\nendobj\n"
+    );
+    bytes.extend_from_slice(info_obj.as_bytes());
+    let new_xref_offset = bytes.len();
+    let incremental_tail = format!(
+        "xref\n{new_obj_num} 1\n{obj_offset:010} 00000 n \ntrailer\n<<\n/Info {new_obj_num} 0 R\n/Prev {prev_xref_offset}\n/Root {catalog_num} {catalog_gen} R\n/Size {}\n>>\nstartxref\n{new_xref_offset}\n%%EOF\n",
+        new_obj_num + 1
+    );
+    bytes.extend_from_slice(incremental_tail.as_bytes());
+    std::fs::write(path, bytes).unwrap();
 }
 
 #[test]
@@ -449,3 +489,48 @@ fn test_rasterization_fallback_and_verification_failure_rejection() {
 
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn test_valid_incremental_revision_loads_and_corrupt_prev_trailer_fails() {
+    let dir = temp_dir("incremental_trailer");
+    let valid_pdf = dir.join("Incremental.pdf");
+    create_sensitive_test_pdf(&valid_pdf);
+
+    let loaded = Document::load(&valid_pdf).expect("valid incremental PDF must load cleanly");
+    assert!(loaded.trailer.has(b"Prev"));
+    let raw = std::fs::read(&valid_pdf).unwrap();
+    let eof_count = raw.windows(5).filter(|w| *w == b"%%EOF").count();
+    assert_eq!(eof_count, 2);
+
+    // Corrupting /Prev to a non-xref byte offset must still return a clean parse error
+    let corrupt_pdf = dir.join("CorruptPrev.pdf");
+    let mut corrupt_doc = Document::with_version("1.5");
+    let pages_id = corrupt_doc.new_object_id();
+    let content_id = corrupt_doc.add_object(Stream::new(dictionary! {}, b"BT ET".to_vec()));
+    let page_id = corrupt_doc.add_object(dictionary! {
+        "Type" => "Page",
+        "Parent" => pages_id,
+        "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+        "Contents" => content_id,
+    });
+    corrupt_doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![page_id.into()],
+            "Count" => 1,
+        }),
+    );
+    let catalog_id = corrupt_doc.add_object(dictionary! {
+        "Type" => "Catalog",
+        "Pages" => pages_id,
+    });
+    corrupt_doc.trailer.set("Root", catalog_id);
+    corrupt_doc.trailer.set("Prev", 123);
+    corrupt_doc.save(&corrupt_pdf).unwrap();
+
+    assert!(Document::load(&corrupt_pdf).is_err());
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+

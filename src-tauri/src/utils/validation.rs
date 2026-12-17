@@ -19,6 +19,17 @@ pub fn has_pdf_magic_header(bytes: &[u8]) -> bool {
 }
 
 pub fn validate_pdf_path(path: &Path) -> PdfValidationResult {
+    validate_pdf_file_inner(path, true)
+}
+
+/// Validates that a generated/temporary file exists, is a regular non-empty file of at least
+/// `MIN_PDF_BYTE_SIZE` bytes, and begins with the `%PDF-` header signature, without requiring a
+/// `.pdf` filename extension.
+pub fn validate_pdf_content_file(path: &Path) -> PdfValidationResult {
+    validate_pdf_file_inner(path, false)
+}
+
+fn validate_pdf_file_inner(path: &Path, require_pdf_extension: bool) -> PdfValidationResult {
     let file_name = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -35,7 +46,7 @@ pub fn validate_pdf_path(path: &Path) -> PdfValidationResult {
         };
     }
 
-    if !has_pdf_extension(path) {
+    if require_pdf_extension && !has_pdf_extension(path) {
         return PdfValidationResult {
             valid: false,
             code: Some("invalid-extension".to_string()),
@@ -132,5 +143,68 @@ pub fn validate_pdf_path(path: &Path) -> PdfValidationResult {
         reason: None,
         file_name,
         size_bytes,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn make_temp_dir(label: &str) -> std::path::PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("pdfusion_val_test_{label}_{nonce}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn strict_import_requires_pdf_extension_while_content_validator_accepts_temp_files() {
+        let dir = make_temp_dir("ext_vs_content");
+        let tmp_path = dir.join(".staging.123.pdfusion.tmp");
+        let valid_payload = b"%PDF-1.5\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n";
+        std::fs::write(&tmp_path, valid_payload).unwrap();
+
+        let import_check = validate_pdf_path(&tmp_path);
+        assert!(!import_check.valid);
+        assert_eq!(import_check.code.as_deref(), Some("invalid-extension"));
+
+        let content_check = validate_pdf_content_file(&tmp_path);
+        assert!(content_check.valid);
+        assert_eq!(content_check.size_bytes, valid_payload.len() as u64);
+
+        let pdf_path = dir.join("final.pdf");
+        std::fs::write(&pdf_path, valid_payload).unwrap();
+        assert!(validate_pdf_path(&pdf_path).valid);
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rejects_empty_tiny_and_missing_magic_header_files() {
+        let dir = make_temp_dir("bad_payloads");
+
+        let empty_path = dir.join("empty.pdf");
+        std::fs::write(&empty_path, b"").unwrap();
+        let empty_res = validate_pdf_content_file(&empty_path);
+        assert!(!empty_res.valid);
+        assert_eq!(empty_res.code.as_deref(), Some("empty-file"));
+
+        let tiny_path = dir.join("tiny.pdf");
+        std::fs::write(&tiny_path, b"%PDF-1.5\n%%EOF").unwrap();
+        let tiny_res = validate_pdf_content_file(&tiny_path);
+        assert!(!tiny_res.valid);
+        assert_eq!(tiny_res.code.as_deref(), Some("corrupted"));
+
+        let no_magic = dir.join("not_pdf.tmp");
+        std::fs::write(&no_magic, vec![b'A'; 128]).unwrap();
+        let magic_res = validate_pdf_content_file(&no_magic);
+        assert!(!magic_res.valid);
+        assert_eq!(magic_res.code.as_deref(), Some("invalid-header"));
+
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

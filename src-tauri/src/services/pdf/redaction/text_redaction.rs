@@ -617,9 +617,26 @@ pub fn extract_page_text_spans(
                             }
                             Object::Integer(_) | Object::Real(_) => {
                                 if let Some(adj) = obj_as_f64(item) {
-                                    // Negative adjustment advances positively; large negative gap acts as space
+                                    // Negative adjustment advances positively; large negative gap acts as space,
+                                    // and gaps larger than 1em (>1000 units, e.g. from redacted text gaps) split spans
+                                    // so surrounding kept fragments do not union across a redacted gap.
                                     let dx = (-adj / 1000.0) * state.font_size * (state.horiz_scale / 100.0);
-                                    if adj < -180.0 && !combined_text.ends_with(' ') {
+                                    if adj < -1000.0 {
+                                        if let Some(pdf_rect) = combined_rect.take() {
+                                            if !combined_text.trim().is_empty() {
+                                                spans.push(DecodedTextSpan {
+                                                    page_number,
+                                                    text: std::mem::take(&mut combined_text),
+                                                    pdf_rect,
+                                                    visual_rect: pdf_user_space_rect_to_visual(pdf_rect, geom),
+                                                });
+                                            } else {
+                                                combined_text.clear();
+                                            }
+                                        } else {
+                                            combined_text.clear();
+                                        }
+                                    } else if adj < -180.0 && !combined_text.ends_with(' ') {
                                         combined_text.push(' ');
                                     }
                                     state.text_matrix = state
