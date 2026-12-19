@@ -82,8 +82,13 @@ pub struct PageGeometry {
     pub visual_height: f64,
 }
 
-fn parse_rect_array(dict: &Dictionary, key: &[u8]) -> Option<PdfUserRect> {
-    let arr = dict.get(key).ok()?.as_array().ok()?;
+fn parse_rect_array(doc: &Document, dict: &Dictionary, key: &[u8]) -> Option<PdfUserRect> {
+    let obj = dict.get(key).ok()?;
+    let arr = match obj {
+        Object::Array(a) => a,
+        Object::Reference(id) => doc.get_object(*id).ok()?.as_array().ok()?,
+        _ => return None,
+    };
     if arr.len() != 4 {
         return None;
     }
@@ -107,13 +112,13 @@ pub fn extract_page_geometry(
         .ok_or_else(|| format!("Page {page_number} is missing a MediaBox."))?;
     let mut temp_dict = Dictionary::new();
     temp_dict.set("MediaBox", media_obj);
-    let media_box = parse_rect_array(&temp_dict, b"MediaBox")
+    let media_box = parse_rect_array(doc, &temp_dict, b"MediaBox")
         .ok_or_else(|| format!("Page {page_number} has an invalid MediaBox."))?;
 
     let crop_box = match resolve_inherited_attribute(doc, page_id, b"CropBox") {
         Some(crop_obj) => {
             temp_dict.set("CropBox", crop_obj);
-            parse_rect_array(&temp_dict, b"CropBox").unwrap_or(media_box)
+            parse_rect_array(doc, &temp_dict, b"CropBox").unwrap_or(media_box)
         }
         None => media_box,
     };

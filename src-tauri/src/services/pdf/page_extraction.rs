@@ -6,7 +6,8 @@ use lopdf::{dictionary, Document, Object, ObjectId};
 use crate::models::export::build_temp_pdf_path;
 use crate::services::pdf::page_rotation::apply_page_rotation_delta;
 use crate::utils::pdf_validation::{
-    resolve_inherited_attribute, validate_merged_output_file, validate_output_destination,
+    prune_unreachable_objects, resolve_inherited_attribute, validate_merged_output_file,
+    validate_output_destination,
 };
 
 /// Describes one output page to extract from a validated source PDF document.
@@ -150,6 +151,7 @@ pub fn build_extracted_document(
     });
     out_doc.trailer.set("Root", catalog_id);
 
+    prune_unreachable_objects(&mut out_doc);
     out_doc.renumber_objects();
     Ok(out_doc)
 }

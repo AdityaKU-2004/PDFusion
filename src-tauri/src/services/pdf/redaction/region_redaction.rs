@@ -293,6 +293,10 @@ pub fn append_redaction_boxes_to_operations(
             let tx = spec.pdf_rect.x0 + 4.0;
             let ty = spec.pdf_rect.y0 + (spec.pdf_rect.height() - font_size) * 0.5 + 1.5;
 
+            operations.push(Operation::new(
+                "BMC",
+                vec![Object::Name(b"PDFusionRedactionLabel".to_vec())],
+            ));
             operations.push(Operation::new("BT", vec![]));
             operations.push(Operation::new(
                 "Tf",
@@ -315,6 +319,7 @@ pub fn append_redaction_boxes_to_operations(
                 vec![Object::string_literal(trimmed_label)],
             ));
             operations.push(Operation::new("ET", vec![]));
+            operations.push(Operation::new("EMC", vec![]));
         }
 
         operations.push(Operation::new("Q", vec![]));

@@ -1,3 +1,4 @@
+use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 
 use lopdf::{Dictionary, Document, Object, ObjectId};
@@ -88,9 +89,13 @@ pub fn load_validated_lopdf_document(
     Ok(doc)
 }
 
-fn extract_box_dimensions(dict: &Dictionary, key: &[u8]) -> Option<[f64; 4]> {
+fn extract_box_dimensions(doc: &Document, dict: &Dictionary, key: &[u8]) -> Option<[f64; 4]> {
     let obj = dict.get(key).ok()?;
-    let arr = obj.as_array().ok()?;
+    let arr = match obj {
+        Object::Array(a) => a,
+        Object::Reference(id) => doc.get_object(*id).ok()?.as_array().ok()?,
+        _ => return None,
+    };
     if arr.len() != 4 {
         return None;
     }
@@ -189,7 +194,7 @@ pub fn validate_merged_output_file(
 
         let mut temp_dict = dict.clone();
         temp_dict.set("MediaBox", media_box_obj);
-        let box_coords = extract_box_dimensions(&temp_dict, b"MediaBox")
+        let box_coords = extract_box_dimensions(&doc, &temp_dict, b"MediaBox")
             .ok_or_else(|| format!("Output page {page_num} has malformed MediaBox dimensions."))?;
 
         let width = (box_coords[2] - box_coords[0]).abs();
@@ -224,6 +229,77 @@ pub fn validate_generated_pdfs_list(
         checked_count: checks.len() as u32,
         errors,
     }
+}
+
+fn enqueue_object_references(
+    obj: &Object,
+    queue: &mut VecDeque<ObjectId>,
+    reachable: &HashSet<ObjectId>,
+) {
+    match obj {
+        Object::Reference(id) => {
+            if !reachable.contains(id) {
+                queue.push_back(*id);
+            }
+        }
+        Object::Array(items) => {
+            for item in items {
+                enqueue_object_references(item, queue, reachable);
+            }
+        }
+        Object::Dictionary(dict) => {
+            for (_, val) in dict.iter() {
+                enqueue_object_references(val, queue, reachable);
+            }
+        }
+        Object::Stream(stream) => {
+            for (_, val) in stream.dict.iter() {
+                enqueue_object_references(val, queue, reachable);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Returns all indirect `ObjectId`s in `doc.objects` that are unreachable from
+/// `trailer.Root` (or `trailer.Info`, when present as an indirect reference).
+pub fn find_orphaned_object_ids(doc: &Document) -> Vec<ObjectId> {
+    let Ok(Object::Reference(root_id)) = doc.trailer.get(b"Root") else {
+        return doc.objects.keys().copied().collect();
+    };
+
+    let mut reachable: HashSet<ObjectId> = HashSet::new();
+    let mut queue: VecDeque<ObjectId> = VecDeque::new();
+    queue.push_back(*root_id);
+
+    if let Ok(Object::Reference(info_id)) = doc.trailer.get(b"Info") {
+        queue.push_back(*info_id);
+    }
+
+    while let Some(id) = queue.pop_front() {
+        if !reachable.insert(id) {
+            continue;
+        }
+        if let Ok(obj) = doc.get_object(id) {
+            enqueue_object_references(obj, &mut queue, &reachable);
+        }
+    }
+
+    doc.objects
+        .keys()
+        .copied()
+        .filter(|id| !reachable.contains(id))
+        .collect()
+}
+
+/// Removes all indirect objects from `doc` that cannot be reached from `trailer.Root`
+/// or `trailer.Info`, returning the removed `ObjectId`s.
+pub fn prune_unreachable_objects(doc: &mut Document) -> Vec<ObjectId> {
+    let orphaned = find_orphaned_object_ids(doc);
+    for id in &orphaned {
+        doc.objects.remove(id);
+    }
+    orphaned
 }
 
 #[cfg(test)]

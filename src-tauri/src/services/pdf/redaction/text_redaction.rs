@@ -13,6 +13,8 @@ pub struct DecodedTextSpan {
     pub text: String,
     pub pdf_rect: PdfUserRect,
     pub visual_rect: VisualRect,
+    pub is_redaction_label: bool,
+    pub glyph_rects: Vec<(usize, usize, PdfUserRect)>,
 }
 
 #[derive(Debug, Clone)]
@@ -442,14 +444,40 @@ pub fn extract_page_text_spans(
 
     let mut spans = Vec::new();
     let mut state = TextState::default();
-    let mut stack: Vec<Matrix2D> = Vec::new();
+    let mut stack: Vec<(Matrix2D, bool)> = Vec::new();
+    let mut saw_fill_in_scope = false;
+    let mut mc_stack: Vec<bool> = Vec::new();
+    let mut redaction_label_depth: usize = 0;
 
     for op in &content.operations {
         match op.operator.as_str() {
-            "q" => stack.push(state.ctm),
+            "q" => {
+                stack.push((state.ctm, saw_fill_in_scope));
+                saw_fill_in_scope = false;
+            }
             "Q" => {
-                if let Some(prev) = stack.pop() {
-                    state.ctm = prev;
+                if let Some((prev_ctm, prev_saw_fill)) = stack.pop() {
+                    state.ctm = prev_ctm;
+                    saw_fill_in_scope = prev_saw_fill;
+                }
+            }
+            "f" | "F" | "B" | "B*" => {
+                saw_fill_in_scope = true;
+            }
+            "BMC" | "BDC" => {
+                let is_label_tag = op.operator == "BMC"
+                    && matches!(
+                        op.operands.first(),
+                        Some(Object::Name(n)) if n.as_slice() == b"PDFusionRedactionLabel"
+                    );
+                mc_stack.push(is_label_tag);
+                if is_label_tag {
+                    redaction_label_depth += 1;
+                }
+            }
+            "EMC" => {
+                if mc_stack.pop() == Some(true) {
+                    redaction_label_depth = redaction_label_depth.saturating_sub(1);
                 }
             }
             "cm" if op.operands.len() == 6 => {
@@ -574,15 +602,36 @@ pub fn extract_page_text_spans(
                 if let Some(Object::String(bytes, _)) = op.operands.get(str_idx) {
                     let font = state.font_key.as_ref().and_then(|k| fonts.get(k));
                     let glyphs = slice_bytes_and_widths(bytes, &state, font);
-                    let total_adv: f64 = glyphs.iter().map(|(_, a, _)| *a).sum();
-                    let decoded: String = glyphs.iter().map(|(_, _, t)| t.as_str()).collect();
+                    let mut total_adv = 0.0f64;
+                    let mut decoded = String::new();
+                    let mut glyph_rects: Vec<(usize, usize, PdfUserRect)> =
+                        Vec::with_capacity(glyphs.len());
+                    for (_, g_adv, g_txt) in glyphs {
+                        let mut cursor_state = state.clone();
+                        cursor_state.text_matrix = state
+                            .text_matrix
+                            .concat(&Matrix2D::translation(total_adv, 0.0));
+                        let g_rect = compute_text_run_rect(&cursor_state, g_adv);
+                        if !g_txt.is_empty() {
+                            let start_b = decoded.len();
+                            decoded.push_str(&g_txt);
+                            let end_b = decoded.len();
+                            glyph_rects.push((start_b, end_b, g_rect));
+                        }
+                        total_adv += g_adv;
+                    }
                     let pdf_rect = compute_text_run_rect(&state, total_adv);
+                    let is_label = redaction_label_depth > 0
+                        && saw_fill_in_scope
+                        && state.font_key.as_deref() == Some(b"PdfusionRedFont".as_slice());
                     if !decoded.trim().is_empty() {
                         spans.push(DecodedTextSpan {
                             page_number,
                             text: decoded,
                             pdf_rect,
                             visual_rect: pdf_user_space_rect_to_visual(pdf_rect, geom),
+                            is_redaction_label: is_label,
+                            glyph_rects,
                         });
                     }
                     state.text_matrix = state
@@ -593,23 +642,35 @@ pub fn extract_page_text_spans(
             "TJ" => {
                 if let Some(Object::Array(arr)) = op.operands.first() {
                     let font = state.font_key.as_ref().and_then(|k| fonts.get(k));
+                    let is_label = redaction_label_depth > 0
+                        && saw_fill_in_scope
+                        && state.font_key.as_deref() == Some(b"PdfusionRedFont".as_slice());
                     let mut combined_text = String::new();
                     let mut combined_rect: Option<PdfUserRect> = None;
+                    let mut combined_glyph_rects: Vec<(usize, usize, PdfUserRect)> = Vec::new();
 
                     for item in arr {
                         match item {
                             Object::String(bytes, _) => {
                                 let glyphs = slice_bytes_and_widths(bytes, &state, font);
-                                let seg_adv: f64 = glyphs.iter().map(|(_, a, _)| *a).sum();
-                                let seg_txt: String =
-                                    glyphs.iter().map(|(_, _, t)| t.as_str()).collect();
-                                let seg_rect = compute_text_run_rect(&state, seg_adv);
-                                if !seg_txt.is_empty() {
-                                    combined_text.push_str(&seg_txt);
-                                    combined_rect = Some(match combined_rect {
-                                        Some(prev) => prev.union(&seg_rect),
-                                        None => seg_rect,
-                                    });
+                                let mut seg_adv = 0.0f64;
+                                for (_, g_adv, g_txt) in glyphs {
+                                    let mut cursor_state = state.clone();
+                                    cursor_state.text_matrix = state
+                                        .text_matrix
+                                        .concat(&Matrix2D::translation(seg_adv, 0.0));
+                                    let g_rect = compute_text_run_rect(&cursor_state, g_adv);
+                                    if !g_txt.is_empty() {
+                                        let start_b = combined_text.len();
+                                        combined_text.push_str(&g_txt);
+                                        let end_b = combined_text.len();
+                                        combined_glyph_rects.push((start_b, end_b, g_rect));
+                                        combined_rect = Some(match combined_rect {
+                                            Some(prev) => prev.union(&g_rect),
+                                            None => g_rect,
+                                        });
+                                    }
+                                    seg_adv += g_adv;
                                 }
                                 state.text_matrix = state
                                     .text_matrix
@@ -620,7 +681,9 @@ pub fn extract_page_text_spans(
                                     // Negative adjustment advances positively; large negative gap acts as space,
                                     // and gaps larger than 1em (>1000 units, e.g. from redacted text gaps) split spans
                                     // so surrounding kept fragments do not union across a redacted gap.
-                                    let dx = (-adj / 1000.0) * state.font_size * (state.horiz_scale / 100.0);
+                                    let dx = (-adj / 1000.0)
+                                        * state.font_size
+                                        * (state.horiz_scale / 100.0);
                                     if adj < -1000.0 {
                                         if let Some(pdf_rect) = combined_rect.take() {
                                             if !combined_text.trim().is_empty() {
@@ -628,13 +691,21 @@ pub fn extract_page_text_spans(
                                                     page_number,
                                                     text: std::mem::take(&mut combined_text),
                                                     pdf_rect,
-                                                    visual_rect: pdf_user_space_rect_to_visual(pdf_rect, geom),
+                                                    visual_rect: pdf_user_space_rect_to_visual(
+                                                        pdf_rect, geom,
+                                                    ),
+                                                    is_redaction_label: is_label,
+                                                    glyph_rects: std::mem::take(
+                                                        &mut combined_glyph_rects,
+                                                    ),
                                                 });
                                             } else {
                                                 combined_text.clear();
+                                                combined_glyph_rects.clear();
                                             }
                                         } else {
                                             combined_text.clear();
+                                            combined_glyph_rects.clear();
                                         }
                                     } else if adj < -180.0 && !combined_text.ends_with(' ') {
                                         combined_text.push(' ');
@@ -655,6 +726,8 @@ pub fn extract_page_text_spans(
                                 text: combined_text,
                                 pdf_rect,
                                 visual_rect: pdf_user_space_rect_to_visual(pdf_rect, geom),
+                                is_redaction_label: is_label,
+                                glyph_rects: combined_glyph_rects,
                             });
                         }
                     }

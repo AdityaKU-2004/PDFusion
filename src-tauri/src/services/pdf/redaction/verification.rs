@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet};
 use std::io::Read;
 use std::path::Path;
 
@@ -7,11 +7,12 @@ use lopdf::content::Content;
 use lopdf::{Document, Object, ObjectId};
 
 use crate::models::redaction::{RedactionRegionInput, RedactionVerificationReport};
-use crate::services::pdf::redaction::text_redaction::extract_page_text_spans;
+use crate::services::pdf::redaction::text_redaction::{extract_page_text_spans, DecodedTextSpan};
 use crate::utils::pdf_coordinates::{
     extract_page_geometry, obj_as_f64, parse_hex_color, validate_and_map_region, Matrix2D,
     PdfUserRect,
 };
+use crate::utils::pdf_validation::find_orphaned_object_ids;
 
 fn normalize_text_for_match(input: &str) -> String {
     input
@@ -21,58 +22,43 @@ fn normalize_text_for_match(input: &str) -> String {
         .to_lowercase()
 }
 
-fn count_orphaned_objects(doc: &Document) -> u32 {
-    let Ok(Object::Reference(root_id)) = doc.trailer.get(b"Root") else {
-        return doc.objects.len() as u32;
-    };
-
-    let mut reachable: HashSet<ObjectId> = HashSet::new();
-    let mut queue: VecDeque<ObjectId> = VecDeque::new();
-    queue.push_back(*root_id);
-
-    if let Ok(Object::Reference(info_id)) = doc.trailer.get(b"Info") {
-        queue.push_back(*info_id);
+fn is_authorized_redaction_label(
+    span: &DecodedTextSpan,
+    page_regions: &[&RedactionRegionInput],
+    mapped_rects: &[PdfUserRect],
+) -> bool {
+    if !span.is_redaction_label {
+        return false;
+    }
+    let span_text = normalize_text_for_match(&span.text);
+    if span_text.is_empty() {
+        return false;
     }
 
-    fn scan_obj(obj: &Object, queue: &mut VecDeque<ObjectId>, reachable: &HashSet<ObjectId>) {
-        match obj {
-            Object::Reference(id) => {
-                if !reachable.contains(id) {
-                    queue.push_back(*id);
-                }
-            }
-            Object::Array(arr) => {
-                for item in arr {
-                    scan_obj(item, queue, reachable);
-                }
-            }
-            Object::Dictionary(d) => {
-                for (_, val) in d.iter() {
-                    scan_obj(val, queue, reachable);
-                }
-            }
-            Object::Stream(s) => {
-                for (_, val) in s.dict.iter() {
-                    scan_obj(val, queue, reachable);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    while let Some(id) = queue.pop_front() {
-        if !reachable.insert(id) {
+    let mut matched_region = false;
+    for (reg, rect) in page_regions.iter().zip(mapped_rects.iter()) {
+        if !span.pdf_rect.intersects(rect, 0.1) {
             continue;
         }
-        if let Ok(obj) = doc.get_object(id) {
-            scan_obj(obj, &mut queue, &reachable);
+        let Some(label_raw) = reg.label.as_deref() else {
+            return false;
+        };
+        let label_norm = normalize_text_for_match(label_raw);
+        if label_norm.is_empty() || label_norm != span_text {
+            return false;
         }
+        // Prevent spoofing sensitive redacted text as an authorized label
+        if let Some(sensitive_raw) = reg.selected_text.as_deref() {
+            let sens_norm = normalize_text_for_match(sensitive_raw);
+            if !sens_norm.is_empty()
+                && (sens_norm.contains(&span_text) || span_text.contains(&sens_norm))
+            {
+                return false;
+            }
+        }
+        matched_region = true;
     }
-
-    doc.objects
-        .keys()
-        .filter(|id| !reachable.contains(id))
-        .count() as u32
+    matched_region
 }
 
 fn verify_rasterized_page_pixels(
@@ -238,10 +224,28 @@ pub fn verify_redacted_pdf_file(
         }
     }
 
-    let orphaned_object_count = count_orphaned_objects(&doc);
+    let mut orphaned_ids = find_orphaned_object_ids(&doc);
+    orphaned_ids.sort();
+    let orphaned_object_count = orphaned_ids.len() as u32;
     if orphaned_object_count > 0 {
+        let details = orphaned_ids
+            .iter()
+            .take(8)
+            .map(|id| {
+                let obj_type = doc
+                    .get_dictionary(*id)
+                    .ok()
+                    .and_then(|d| d.get(b"Type").ok())
+                    .and_then(|o| o.as_name_str().ok());
+                match obj_type {
+                    Some(t) => format!("{} {} ({t})", id.0, id.1),
+                    None => format!("{} {}", id.0, id.1),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
         diagnostics.push(format!(
-            "Output PDF contains {orphaned_object_count} unreferenced/orphaned objects."
+            "Output PDF contains {orphaned_object_count} unreferenced/orphaned objects [{details}]."
         ));
     }
 
@@ -263,19 +267,35 @@ pub fn verify_redacted_pdf_file(
     for (&page_num, &page_id) in &pages {
         let geom = extract_page_geometry(&doc, page_num, page_id)?;
         let spans = extract_page_text_spans(&doc, page_num, page_id, &geom)?;
-        let joined = spans
+        let mapped_rects: Vec<PdfUserRect> = if let Some(page_regions) = regions_by_page.get(&page_num) {
+            let mut rects = Vec::with_capacity(page_regions.len());
+            for reg in page_regions {
+                let (_, pdf_rect) = validate_and_map_region(reg, &geom)?;
+                rects.push(pdf_rect);
+            }
+            rects
+        } else {
+            Vec::new()
+        };
+
+        let page_regions_opt = regions_by_page.get(&page_num);
+        let non_label_spans: Vec<&DecodedTextSpan> = spans
+            .iter()
+            .filter(|sp| match page_regions_opt {
+                Some(page_regions) => !is_authorized_redaction_label(sp, page_regions, &mapped_rects),
+                None => true,
+            })
+            .collect();
+
+        let joined = non_label_spans
             .iter()
             .map(|s| s.text.as_str())
             .collect::<Vec<_>>()
             .join(" ");
         all_pages_text.insert(page_num, normalize_text_for_match(&joined));
 
-        if let Some(page_regions) = regions_by_page.get(&page_num) {
-            let mut mapped_rects: Vec<PdfUserRect> = Vec::with_capacity(page_regions.len());
-            for reg in page_regions {
-                let (_, pdf_rect) = validate_and_map_region(reg, &geom)?;
-                mapped_rects.push(pdf_rect);
-
+        if let Some(page_regions) = page_regions_opt {
+            for (reg, &pdf_rect) in page_regions.iter().zip(mapped_rects.iter()) {
                 // Check sensitive string absence on this page when provided
                 if let Some(sensitive) = reg.selected_text.as_deref() {
                     let needle = normalize_text_for_match(sensitive);
@@ -283,7 +303,7 @@ pub fn verify_redacted_pdf_file(
                         if let Some(haystack) = all_pages_text.get(&page_num) {
                             if haystack.contains(&needle) {
                                 // Only fail if the sensitive snippet also still overlaps OR was unique
-                                let still_in_rect = spans.iter().any(|sp| {
+                                let still_in_rect = non_label_spans.iter().any(|sp| {
                                     sp.pdf_rect.intersects(&pdf_rect, 0.2)
                                         && normalize_text_for_match(&sp.text).contains(&needle)
                                 });
@@ -300,8 +320,8 @@ pub fn verify_redacted_pdf_file(
                 }
             }
 
-            // Geometric check: ensure zero text spans intersect any redaction rect on affected page
-            for span in &spans {
+            // Geometric check: ensure zero non-label text spans intersect any redaction rect on affected page
+            for span in &non_label_spans {
                 if mapped_rects.iter().any(|r| span.pdf_rect.intersects(r, 0.1)) {
                     text_verified = false;
                     remaining_sensitive_matches += 1;

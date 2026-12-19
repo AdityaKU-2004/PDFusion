@@ -1,43 +1,106 @@
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
-use lopdf::{dictionary, Document, Object, ObjectId};
+use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream};
 
 use crate::utils::pdf_coordinates::{obj_as_f64, PdfUserRect};
+use crate::utils::pdf_validation::{prune_unreachable_objects, resolve_inherited_attribute};
 
-fn enqueue_refs_skipping_upward_links(
-    obj: &Object,
-    queue: &mut VecDeque<ObjectId>,
-    visited: &HashSet<ObjectId>,
-) {
-    match obj {
-        Object::Reference(id) => {
-            if !visited.contains(id) {
-                queue.push_back(*id);
-            }
-        }
-        Object::Array(items) => {
-            for item in items {
-                enqueue_refs_skipping_upward_links(item, queue, visited);
-            }
-        }
-        Object::Dictionary(dict) => {
-            for (key, value) in dict.iter() {
-                if key == b"Parent" || key == b"P" {
-                    continue;
-                }
-                enqueue_refs_skipping_upward_links(value, queue, visited);
-            }
-        }
-        Object::Stream(stream) => {
-            for (key, value) in stream.dict.iter() {
-                if key == b"Parent" || key == b"P" {
-                    continue;
-                }
-                enqueue_refs_skipping_upward_links(value, queue, visited);
-            }
-        }
-        _ => {}
+fn alloc_fresh_id(next_id: &mut u32) -> ObjectId {
+    let id = (*next_id, 0u16);
+    *next_id = next_id.saturating_add(1);
+    id
+}
+
+fn allocate_or_get_id(
+    src_id: ObjectId,
+    working_doc: &Document,
+    next_id: &mut u32,
+    id_map: &mut HashMap<ObjectId, ObjectId>,
+    queue: &mut VecDeque<(ObjectId, ObjectId)>,
+) -> Option<ObjectId> {
+    if let Some(&mapped) = id_map.get(&src_id) {
+        return Some(mapped);
     }
+    if !working_doc.objects.contains_key(&src_id) {
+        return None;
+    }
+    let fresh = alloc_fresh_id(next_id);
+    id_map.insert(src_id, fresh);
+    queue.push_back((src_id, fresh));
+    Some(fresh)
+}
+
+fn remap_object_sanitized(
+    obj: &Object,
+    working_doc: &Document,
+    next_id: &mut u32,
+    id_map: &mut HashMap<ObjectId, ObjectId>,
+    queue: &mut VecDeque<(ObjectId, ObjectId)>,
+) -> Object {
+    match obj {
+        Object::Reference(src_id) => {
+            match allocate_or_get_id(*src_id, working_doc, next_id, id_map, queue) {
+                Some(mapped) => Object::Reference(mapped),
+                None => Object::Null,
+            }
+        }
+        Object::Array(items) => Object::Array(
+            items
+                .iter()
+                .map(|item| remap_object_sanitized(item, working_doc, next_id, id_map, queue))
+                .collect(),
+        ),
+        Object::Dictionary(dict) => Object::Dictionary(remap_dict_sanitized(
+            dict,
+            working_doc,
+            next_id,
+            id_map,
+            queue,
+        )),
+        Object::Stream(stream) => {
+            let mut new_dict =
+                remap_dict_sanitized(&stream.dict, working_doc, next_id, id_map, queue);
+            if new_dict
+                .get(b"Subtype")
+                .and_then(|o| o.as_name_str())
+                .ok()
+                == Some("Image")
+            {
+                new_dict.remove(b"Alternates");
+            }
+            Object::Stream(Stream::new(new_dict, stream.content.clone()))
+        }
+        other => other.clone(),
+    }
+}
+
+fn remap_dict_sanitized(
+    dict: &Dictionary,
+    working_doc: &Document,
+    next_id: &mut u32,
+    id_map: &mut HashMap<ObjectId, ObjectId>,
+    queue: &mut VecDeque<(ObjectId, ObjectId)>,
+) -> Dictionary {
+    let mut out = Dictionary::new();
+    for (key, value) in dict.iter() {
+        // Strip upward links (/Parent, /P) and alternate high-res image references (/Alternates)
+        if key == b"Parent" || key == b"P" || key == b"Alternates" {
+            continue;
+        }
+        // Omit dictionary entries whose indirect reference target does not exist rather than
+        // keeping a dangling pointer.
+        if let Object::Reference(src_id) = value {
+            if let Some(mapped) =
+                allocate_or_get_id(*src_id, working_doc, next_id, id_map, queue)
+            {
+                out.set(key.clone(), Object::Reference(mapped));
+            }
+            continue;
+        }
+        let remapped = remap_object_sanitized(value, working_doc, next_id, id_map, queue);
+        out.set(key.clone(), remapped);
+    }
+    out
 }
 
 /// Strips annotations on `page_id` that intersect any redaction rectangle (or widget annotations
@@ -127,9 +190,30 @@ pub fn sanitize_page_annotations(
     removed_count
 }
 
+fn drain_copy_queue(
+    working_doc: &Document,
+    clean_doc: &mut Document,
+    next_id: &mut u32,
+    id_map: &mut HashMap<ObjectId, ObjectId>,
+    queue: &mut VecDeque<(ObjectId, ObjectId)>,
+    copied_sources: &mut HashSet<ObjectId>,
+) {
+    while let Some((src_id, dst_id)) = queue.pop_front() {
+        if !copied_sources.insert(src_id) {
+            continue;
+        }
+        if let Ok(obj) = working_doc.get_object(src_id) {
+            let sanitized_obj =
+                remap_object_sanitized(obj, working_doc, next_id, id_map, queue);
+            clean_doc.objects.insert(dst_id, sanitized_obj);
+        }
+    }
+}
+
 /// Removes unreferenced/sensitive objects from `doc` and produces a brand-new PDF document
 /// with fresh Catalog, clean Pages tree, zero `/AcroForm` / `/OCProperties` / `/EmbeddedFiles`
-/// / `/AF` / `/Outlines` remnants, zero `/Prev` incremental update pointers, and renumbered IDs.
+/// / `/AF` / `/Outlines` remnants, zero `/Prev` incremental update pointers, deterministic
+/// sequential ObjectIds, and zero orphaned objects.
 pub fn rebuild_sanitized_document(
     working_doc: &Document,
     ordered_page_ids: &BTreeMap<u32, ObjectId>,
@@ -139,55 +223,70 @@ pub fn rebuild_sanitized_document(
     }
 
     let mut clean_doc = Document::with_version("1.5");
-    clean_doc.max_id = working_doc.max_id.saturating_add(1);
+    let mut next_id: u32 = 1;
+    let catalog_id = alloc_fresh_id(&mut next_id);
+    let root_pages_id = alloc_fresh_id(&mut next_id);
 
-    let root_pages_id = clean_doc.new_object_id();
-    let mut out_kids: Vec<Object> = Vec::with_capacity(ordered_page_ids.len());
-    let mut queue: VecDeque<ObjectId> = VecDeque::new();
-    let mut visited: HashSet<ObjectId> = HashSet::new();
+    let mut id_map: HashMap<ObjectId, ObjectId> = HashMap::new();
+    let mut queue: VecDeque<(ObjectId, ObjectId)> = VecDeque::new();
+    let mut copied_sources: HashSet<ObjectId> = HashSet::new();
 
+    // Pre-allocate destination IDs for every page and mark source page IDs already handled
+    // so no surviving internal reference can ever pull an original unredacted page dict into clean_doc.
+    let mut page_id_pairs: Vec<(u32, ObjectId, ObjectId)> =
+        Vec::with_capacity(ordered_page_ids.len());
     for (&page_num, &src_page_id) in ordered_page_ids {
+        let new_page_id = alloc_fresh_id(&mut next_id);
+        id_map.insert(src_page_id, new_page_id);
+        copied_sources.insert(src_page_id);
+        page_id_pairs.push((page_num, src_page_id, new_page_id));
+    }
+
+    let mut out_kids: Vec<Object> = Vec::with_capacity(page_id_pairs.len());
+    for (page_num, src_page_id, new_page_id) in page_id_pairs {
         let mut page_dict = working_doc
             .get_dictionary(src_page_id)
             .map_err(|_| format!("Page {page_num} dictionary missing during sanitization."))?
             .clone();
 
-        page_dict.set("Type", "Page");
-        page_dict.set("Parent", Object::Reference(root_pages_id));
+        // Materialize inherited attributes before detaching from source /Pages tree
+        for inherited_key in [b"Resources".as_slice(), b"MediaBox", b"CropBox", b"Rotate"] {
+            if !page_dict.has(inherited_key) {
+                if let Some(val) =
+                    resolve_inherited_attribute(working_doc, src_page_id, inherited_key)
+                {
+                    page_dict.set(inherited_key, val);
+                }
+            }
+        }
+
         page_dict.remove(b"StructParents");
         page_dict.remove(b"AF");
 
-        enqueue_refs_skipping_upward_links(&Object::Dictionary(page_dict.clone()), &mut queue, &visited);
+        let mut sanitized_page = remap_dict_sanitized(
+            &page_dict,
+            working_doc,
+            &mut next_id,
+            &mut id_map,
+            &mut queue,
+        );
+        sanitized_page.set("Type", "Page");
+        sanitized_page.set("Parent", Object::Reference(root_pages_id));
 
-        let new_page_id = clean_doc.add_object(Object::Dictionary(page_dict));
+        clean_doc
+            .objects
+            .insert(new_page_id, Object::Dictionary(sanitized_page));
         out_kids.push(Object::Reference(new_page_id));
     }
 
-    while let Some(obj_id) = queue.pop_front() {
-        if !visited.insert(obj_id) {
-            continue;
-        }
-        if let Ok(obj) = working_doc.get_object(obj_id) {
-            // Strip /Alternates, /Metadata XML on embedded images, and upward links if present
-            let sanitized_obj = match obj {
-                Object::Stream(stream) => {
-                    let mut cloned = stream.clone();
-                    if cloned.dict.get(b"Subtype").and_then(|o| o.as_name_str()).ok() == Some("Image") {
-                        cloned.dict.remove(b"Alternates");
-                    }
-                    Object::Stream(cloned)
-                }
-                Object::Dictionary(dict) => {
-                    let mut cloned = dict.clone();
-                    cloned.remove(b"Alternates");
-                    Object::Dictionary(cloned)
-                }
-                other => other.clone(),
-            };
-            enqueue_refs_skipping_upward_links(&sanitized_obj, &mut queue, &visited);
-            clean_doc.objects.insert(obj_id, sanitized_obj);
-        }
-    }
+    drain_copy_queue(
+        working_doc,
+        &mut clean_doc,
+        &mut next_id,
+        &mut id_map,
+        &mut queue,
+        &mut copied_sources,
+    );
 
     let pages_dict = dictionary! {
         "Type" => "Pages",
@@ -199,22 +298,62 @@ pub fn rebuild_sanitized_document(
         .insert(root_pages_id, Object::Dictionary(pages_dict));
 
     // Fresh catalog deliberately omitting AcroForm, OCProperties, Outlines, Names/EmbeddedFiles, AF
-    let catalog_id = clean_doc.add_object(dictionary! {
-        "Type" => "Catalog",
-        "Pages" => root_pages_id,
-    });
+    clean_doc.objects.insert(
+        catalog_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => root_pages_id,
+        }),
+    );
 
-    // Preserve document Info metadata dictionary cleanly without modifying Phase 6 metadata tool scope
-    if let Ok(Object::Reference(info_id)) = working_doc.trailer.get(b"Info") {
-        if let Ok(info_obj) = working_doc.get_object(*info_id) {
-            let new_info_id = clean_doc.add_object(info_obj.clone());
-            clean_doc.trailer.set("Info", Object::Reference(new_info_id));
+    // Preserve non-empty document Info dictionary cleanly with an explicitly linked fresh ObjectId
+    // so trailer.Info always matches its exact key in clean_doc.objects (never relying on lopdf
+    // renumber_objects to rewrite trailer pointers).
+    if let Ok(info_entry) = working_doc.trailer.get(b"Info") {
+        let info_dict_opt = match info_entry {
+            Object::Reference(info_id) => working_doc.get_dictionary(*info_id).ok().cloned(),
+            Object::Dictionary(d) => Some(d.clone()),
+            _ => None,
+        };
+        if let Some(info_dict) = info_dict_opt {
+            if !info_dict.is_empty() {
+                let remapped_info = remap_dict_sanitized(
+                    &info_dict,
+                    working_doc,
+                    &mut next_id,
+                    &mut id_map,
+                    &mut queue,
+                );
+                if !remapped_info.is_empty() {
+                    drain_copy_queue(
+                        working_doc,
+                        &mut clean_doc,
+                        &mut next_id,
+                        &mut id_map,
+                        &mut queue,
+                        &mut copied_sources,
+                    );
+                    let new_info_id = alloc_fresh_id(&mut next_id);
+                    clean_doc
+                        .objects
+                        .insert(new_info_id, Object::Dictionary(remapped_info));
+                    clean_doc
+                        .trailer
+                        .set("Info", Object::Reference(new_info_id));
+                }
+            }
         }
     }
 
-    clean_doc.trailer.set("Root", catalog_id);
+    clean_doc.trailer.set("Root", Object::Reference(catalog_id));
     clean_doc.trailer.remove(b"Prev");
-    clean_doc.renumber_objects();
+    clean_doc.trailer.remove(b"XRefStm");
+    clean_doc.trailer.remove(b"ID");
+    clean_doc.trailer.remove(b"Encrypt");
+    clean_doc.max_id = next_id.saturating_sub(1);
+
+    // Defense-in-depth: guarantee zero unreachable objects remain in the serialized object map.
+    prune_unreachable_objects(&mut clean_doc);
 
     Ok(clean_doc)
 }

@@ -29,7 +29,8 @@ use crate::services::pdf::redaction::text_redaction::{
 use crate::services::pdf::redaction::verification::verify_redacted_pdf_file;
 use crate::utils::file_utils::normalize_file_path;
 use crate::utils::pdf_coordinates::{
-    extract_page_geometry, parse_hex_color, validate_and_map_region, PageGeometry, PdfUserRect,
+    extract_page_geometry, parse_hex_color, pdf_user_space_rect_to_visual,
+    validate_and_map_region, PageGeometry, PdfUserRect,
 };
 use crate::utils::pdf_validation::{load_validated_lopdf_document, validate_output_destination};
 
@@ -331,17 +332,41 @@ pub fn search_pdf_text(request: &SearchPdfTextRequest) -> Result<Vec<SearchPdfMa
                         continue;
                     }
                     let sp = &sorted[sp_idx];
-                    let sp_len = (sp_end - sp_start).max(1) as f64;
-                    let local_s = match_start.saturating_sub(sp_start) as f64 / sp_len;
-                    let local_e = (match_end.min(sp_end) - sp_start) as f64 / sp_len;
-                    let fx = sp.visual_rect.x + sp.visual_rect.width * local_s;
-                    let fw = (sp.visual_rect.width * (local_e - local_s)).max(4.0);
+                    let local_match_start = match_start.saturating_sub(sp_start);
+                    let local_match_end = match_end.min(sp_end).saturating_sub(sp_start);
+                    let frag_visual = if !sp.glyph_rects.is_empty() {
+                        let mut union_pdf: Option<PdfUserRect> = None;
+                        for &(gs, ge, g_rect) in &sp.glyph_rects {
+                            if ge > local_match_start && gs < local_match_end {
+                                union_pdf = Some(match union_pdf {
+                                    Some(prev) => prev.union(&g_rect),
+                                    None => g_rect,
+                                });
+                            }
+                        }
+                        union_pdf.map(|u| pdf_user_space_rect_to_visual(u, &geom))
+                    } else {
+                        None
+                    };
+                    let (fx, fy, fw, fh) = if let Some(vr) = frag_visual {
+                        (vr.x, vr.y, vr.width.max(4.0), vr.height.max(6.0))
+                    } else {
+                        let sp_len = (sp_end - sp_start).max(1) as f64;
+                        let local_s = local_match_start as f64 / sp_len;
+                        let local_e = local_match_end as f64 / sp_len;
+                        (
+                            sp.visual_rect.x + sp.visual_rect.width * local_s,
+                            sp.visual_rect.y,
+                            (sp.visual_rect.width * (local_e - local_s)).max(4.0),
+                            sp.visual_rect.height.max(6.0),
+                        )
+                    };
                     box_fragments.push(SearchPdfBoxFragment {
                         page_number: page_num,
                         x: (fx * 100.0).round() / 100.0,
-                        y: (sp.visual_rect.y * 100.0).round() / 100.0,
+                        y: (fy * 100.0).round() / 100.0,
                         width: (fw * 100.0).round() / 100.0,
-                        height: (sp.visual_rect.height.max(6.0) * 100.0).round() / 100.0,
+                        height: (fh * 100.0).round() / 100.0,
                     });
                 }
 

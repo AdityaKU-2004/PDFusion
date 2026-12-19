@@ -707,6 +707,8 @@ pub fn validate_split_configuration(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::pdf_coordinates::obj_as_f64;
+    use crate::utils::pdf_validation::find_orphaned_object_ids;
     use lopdf::content::{Content, Operation};
     use lopdf::{dictionary, Object, Stream};
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -808,13 +810,14 @@ mod tests {
         assert_eq!(s2.total_pages_processed, 3);
 
         let reloaded = Document::load(&out_multi).unwrap();
+        assert!(find_orphaned_object_ids(&reloaded).is_empty());
         assert_eq!(reloaded.get_pages().len(), 3);
         let p1_dict = reloaded
             .get_dictionary(*reloaded.get_pages().get(&1).unwrap())
             .unwrap();
         let mb = p1_dict.get(b"MediaBox").unwrap().as_array().unwrap();
-        assert_eq!(mb[2].as_f32().unwrap(), 595.0);
-        assert_eq!(mb[3].as_f32().unwrap(), 842.0);
+        assert_eq!(obj_as_f64(&mb[2]).expect("MediaBox width"), 595.0);
+        assert_eq!(obj_as_f64(&mb[3]).expect("MediaBox height"), 842.0);
 
         // Original source untouched
         assert_eq!(std::fs::read(&src).unwrap(), original_bytes);
@@ -930,6 +933,114 @@ mod tests {
         });
         assert!(!bad_val.valid);
 
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_extract_preserves_mixed_dims_rotations_cropbox_inherited_resources_and_annotations() {
+        let dir = temp_dir("extract_complex");
+        let src = dir.join("Complex.pdf");
+        let out = dir.join("Extracted.pdf");
+
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let font_id = doc.add_object(dictionary! {
+            "Type" => "Font",
+            "Subtype" => "Type1",
+            "BaseFont" => "Helvetica",
+        });
+        let shared_res_id = doc.add_object(dictionary! {
+            "Font" => dictionary! { "F1" => font_id },
+        });
+        let mut kids = Vec::new();
+        let specs: [(f32, f32, i64, [f32; 4]); 3] = [
+            (612.0, 792.0, 90, [10.0, 20.0, 600.0, 780.0]),
+            (595.5, 841.25, 180, [0.0, 0.0, 595.5, 841.25]),
+            (792.0, 612.0, 270, [0.0, 0.0, 792.0, 612.0]),
+        ];
+        for (idx, (w, h, rot, crop)) in specs.iter().enumerate() {
+            let annot_id = doc.add_object(dictionary! {
+                "Type" => "Annot",
+                "Subtype" => "Text",
+                "Rect" => vec![30.into(), 30.into(), 60.into(), 60.into()],
+                "Contents" => Object::string_literal(format!("Note {}", idx + 1)),
+            });
+            let stream_id = doc.add_object(Stream::new(
+                dictionary! {},
+                format!("BT /F1 12 Tf 50 50 Td (P{}) Tj ET", idx + 1).into_bytes(),
+            ));
+            let page_id = doc.add_object(dictionary! {
+                "Type" => "Page",
+                "Parent" => pages_id,
+                "MediaBox" => vec![0.into(), 0.into(), (*w).into(), (*h).into()],
+                "CropBox" => vec![crop[0].into(), crop[1].into(), crop[2].into(), crop[3].into()],
+                "Rotate" => *rot,
+                "Contents" => stream_id,
+                "Annots" => vec![annot_id.into()],
+            });
+            kids.push(page_id.into());
+        }
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => kids,
+                "Count" => 3,
+                "Resources" => shared_res_id,
+            }),
+        );
+        let catalog_id = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        doc.trailer.set("Root", catalog_id);
+        doc.save(&src).unwrap();
+        let original_bytes = std::fs::read(&src).unwrap();
+
+        let summary = extract_pdf_pages_with_progress(
+            &ExtractPagesRequest {
+                source_path: src.to_string_lossy().into_owned(),
+                output_path: out.to_string_lossy().into_owned(),
+                overwrite: true,
+                password: None,
+                pages: vec![3, 1, 2],
+            },
+            Arc::new(AtomicBool::new(false)),
+            |_| {},
+        )
+        .expect("complex extraction succeeds");
+        assert_eq!(summary.total_pages_processed, 3);
+
+        let reloaded = Document::load(&out).unwrap();
+        assert!(find_orphaned_object_ids(&reloaded).is_empty());
+        let pages = reloaded.get_pages();
+
+        // Output page 1 came from source page 3 (792 x 612, Rotate 270)
+        let p1 = reloaded.get_dictionary(*pages.get(&1).unwrap()).unwrap();
+        let mb1 = p1.get(b"MediaBox").unwrap().as_array().unwrap();
+        assert_eq!(obj_as_f64(&mb1[2]).unwrap(), 792.0);
+        assert_eq!(obj_as_f64(&mb1[3]).unwrap(), 612.0);
+        assert_eq!(p1.get(b"Rotate").unwrap().as_i64().unwrap(), 270);
+        assert!(p1.has(b"Resources"));
+        assert!(p1.has(b"Annots"));
+
+        // Output page 2 came from source page 1 (612 x 792, Rotate 90, CropBox [10,20,600,780])
+        let p2 = reloaded.get_dictionary(*pages.get(&2).unwrap()).unwrap();
+        let cb2 = p2.get(b"CropBox").unwrap().as_array().unwrap();
+        assert_eq!(obj_as_f64(&cb2[0]).unwrap(), 10.0);
+        assert_eq!(obj_as_f64(&cb2[1]).unwrap(), 20.0);
+        assert_eq!(obj_as_f64(&cb2[2]).unwrap(), 600.0);
+        assert_eq!(obj_as_f64(&cb2[3]).unwrap(), 780.0);
+        assert_eq!(p2.get(b"Rotate").unwrap().as_i64().unwrap(), 90);
+
+        // Output page 3 came from source page 2 (595.5 x 841.25, Rotate 180)
+        let p3 = reloaded.get_dictionary(*pages.get(&3).unwrap()).unwrap();
+        let mb3 = p3.get(b"MediaBox").unwrap().as_array().unwrap();
+        assert!((obj_as_f64(&mb3[2]).unwrap() - 595.5).abs() < 1e-3);
+        assert!((obj_as_f64(&mb3[3]).unwrap() - 841.25).abs() < 1e-3);
+        assert_eq!(p3.get(b"Rotate").unwrap().as_i64().unwrap(), 180);
+
+        assert_eq!(std::fs::read(&src).unwrap(), original_bytes);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

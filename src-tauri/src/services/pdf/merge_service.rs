@@ -12,8 +12,8 @@ use crate::models::merge::{
 };
 use crate::utils::file_utils::normalize_file_path;
 use crate::utils::pdf_validation::{
-    load_validated_lopdf_document, resolve_inherited_attribute, validate_merged_output_file,
-    validate_output_destination,
+    load_validated_lopdf_document, prune_unreachable_objects, resolve_inherited_attribute,
+    validate_merged_output_file, validate_output_destination,
 };
 use crate::utils::time::current_iso_timestamp;
 use crate::utils::validation::validate_pdf_path;
@@ -322,6 +322,7 @@ where
             let mut cloned_dict = original_dict.clone();
             cloned_dict.set("Type", "Page");
             cloned_dict.set("Parent", Object::Reference(root_pages_id));
+            cloned_dict.remove(b"StructParents");
 
             // Materialize inherited page attributes so page dimensions, rotation, and resources
             // remain intact when detached from the source document's /Pages tree.
@@ -369,7 +370,8 @@ where
     });
     result_doc.trailer.set("Root", catalog_id);
 
-    // Compact object IDs cleanly before saving
+    // Remove unreachable objects from unselected pages/catalogs and compact IDs cleanly
+    prune_unreachable_objects(&mut result_doc);
     result_doc.renumber_objects();
 
     let temp_output = build_temp_output_path(&output_path);
@@ -452,6 +454,8 @@ where
 mod tests {
     use super::*;
     use crate::models::merge::MergeSourceInput;
+    use crate::utils::pdf_coordinates::obj_as_f64;
+    use crate::utils::pdf_validation::find_orphaned_object_ids;
     use lopdf::content::{Content, Operation};
     use lopdf::Stream;
 
@@ -602,14 +606,18 @@ mod tests {
         assert_eq!(summary.total_pages, 6);
         assert_eq!(summary.source_document_count, 3);
 
-        // Verify distinct page ObjectIds and preserved MediaBox sizes
+        // Verify distinct page ObjectIds, zero orphans, and preserved MediaBox sizes
+        // (lopdf serializes integral floats such as 792.0/612.0 as PDF integers).
         let loaded = Document::load(&out).expect("reload merged");
+        assert!(find_orphaned_object_ids(&loaded).is_empty());
         let pages = loaded.get_pages();
         assert_eq!(pages.len(), 6);
+        let distinct_ids: std::collections::HashSet<_> = pages.values().copied().collect();
+        assert_eq!(distinct_ids.len(), 6);
         let page4 = loaded.get_dictionary(*pages.get(&4).unwrap()).unwrap();
         let mb4 = page4.get(b"MediaBox").unwrap().as_array().unwrap();
-        assert_eq!(mb4[2].as_f32().unwrap(), 792.0);
-        assert_eq!(mb4[3].as_f32().unwrap(), 612.0);
+        assert_eq!(obj_as_f64(&mb4[2]).expect("MediaBox width"), 792.0);
+        assert_eq!(obj_as_f64(&mb4[3]).expect("MediaBox height"), 612.0);
 
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -684,6 +692,100 @@ mod tests {
         };
         let missing_validation = validate_merge_sources(&missing_req);
         assert!(!missing_validation.valid);
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_merge_preserves_inherited_resources_annotations_and_integer_or_real_mediabox() {
+        let dir = temp_test_dir("inherited_and_annots");
+        let p1 = dir.join("inherited.pdf");
+        let p2 = dir.join("real_dims.pdf");
+        let out = dir.join("merged_complex.pdf");
+
+        // Build p1 with Resources & MediaBox inherited on /Pages node and a link annotation on page 1
+        let mut d1 = Document::with_version("1.5");
+        let pages1_id = d1.new_object_id();
+        let font1_id = d1.add_object(dictionary! {
+            "Type" => "Font",
+            "Subtype" => "Type1",
+            "BaseFont" => "Helvetica",
+        });
+        let res1_id = d1.add_object(dictionary! {
+            "Font" => dictionary! { "F1" => font1_id },
+        });
+        let annot_id = d1.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Text",
+            "Rect" => vec![50.into(), 50.into(), 80.into(), 80.into()],
+            "Contents" => Object::string_literal("Keep this note"),
+        });
+        let c1_id = d1.add_object(Stream::new(dictionary! {}, b"BT /F1 12 Tf 72 700 Td (Inherited) Tj ET".to_vec()));
+        let pg1_id = d1.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages1_id,
+            "Contents" => c1_id,
+            "Annots" => vec![annot_id.into()],
+            "StructParents" => 0,
+        });
+        d1.objects.insert(
+            pages1_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![pg1_id.into()],
+                "Count" => 1,
+                "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+                "Resources" => res1_id,
+            }),
+        );
+        let cat1_id = d1.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages1_id,
+        });
+        d1.trailer.set("Root", cat1_id);
+        d1.save(&p1).unwrap();
+
+        // Build p2 with non-integer float MediaBox dimensions
+        create_synthetic_pdf(&p2, &[(595.5, 841.25)], &["RealDims"]);
+
+        let req = MergePdfsRequest {
+            output_path: out.to_string_lossy().into_owned(),
+            overwrite: true,
+            sources: vec![
+                MergeSourceInput {
+                    document_id: "i1".into(),
+                    file_path: p1.to_string_lossy().into_owned(),
+                    pages: vec![1, 1],
+                    password: None,
+                },
+                MergeSourceInput {
+                    document_id: "r2".into(),
+                    file_path: p2.to_string_lossy().into_owned(),
+                    pages: vec![1],
+                    password: None,
+                },
+            ],
+        };
+
+        let summary = merge_pdfs_with_progress(&req, Arc::new(AtomicBool::new(false)), |_| {})
+            .expect("complex merge succeeds");
+        assert_eq!(summary.total_pages, 3);
+
+        let loaded = Document::load(&out).unwrap();
+        assert!(find_orphaned_object_ids(&loaded).is_empty());
+        let pages = loaded.get_pages();
+        let out_p1 = loaded.get_dictionary(*pages.get(&1).unwrap()).unwrap();
+        assert!(out_p1.has(b"Resources"));
+        assert!(out_p1.has(b"Annots"));
+        assert!(!out_p1.has(b"StructParents"));
+        let mb1 = out_p1.get(b"MediaBox").unwrap().as_array().unwrap();
+        assert_eq!(obj_as_f64(&mb1[2]).unwrap(), 612.0);
+        assert_eq!(obj_as_f64(&mb1[3]).unwrap(), 792.0);
+
+        let out_p3 = loaded.get_dictionary(*pages.get(&3).unwrap()).unwrap();
+        let mb3 = out_p3.get(b"MediaBox").unwrap().as_array().unwrap();
+        assert!((obj_as_f64(&mb3[2]).unwrap() - 595.5).abs() < 1e-3);
+        assert!((obj_as_f64(&mb3[3]).unwrap() - 841.25).abs() < 1e-3);
 
         let _ = std::fs::remove_dir_all(dir);
     }

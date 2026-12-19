@@ -370,6 +370,17 @@ fn test_search_permanent_text_partial_image_vector_hidden_rotated_and_verificati
     assert!(p1_content.contains("Public Prefix"));
     assert!(p1_content.contains("Public Suffix"));
 
+    // Verify rotated page 2 removed the email while preserving surrounding text
+    let p2_content = String::from_utf8_lossy(
+        &out_doc
+            .get_page_content(*out_doc.get_pages().get(&2).unwrap())
+            .unwrap(),
+    )
+    .into_owned();
+    assert!(!p2_content.contains("alice.secret@corp.example"));
+    assert!(p2_content.contains("Contact"));
+    assert!(p2_content.contains("immediately"));
+
     // Verify partial image pixel masking actually zeroed/painted right half of image to #111111 (17, 17, 17)
     let (res_opt, _) = out_doc.get_page_resources(*out_doc.get_pages().get(&1).unwrap()).unwrap();
     let xobjs = res_opt.unwrap().get(b"XObject").unwrap().as_dict().unwrap();
@@ -530,6 +541,120 @@ fn test_valid_incremental_revision_loads_and_corrupt_prev_trailer_fails() {
     corrupt_doc.save(&corrupt_pdf).unwrap();
 
     assert!(Document::load(&corrupt_pdf).is_err());
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn test_spoofed_redaction_label_marked_content_fails_verification() {
+    let dir = temp_dir("spoofed_label");
+    let pdf_path = dir.join("Spoofed.pdf");
+
+    let mut doc = Document::with_version("1.5");
+    let pages_id = doc.new_object_id();
+    let label_font_id = doc.add_object(dictionary! {
+        "Type" => "Font",
+        "Subtype" => "Type1",
+        "BaseFont" => "Helvetica-Bold",
+    });
+
+    // Craft a page that wraps the real secret inside /PDFusionRedactionLabel BMC with PdfusionRedFont
+    // after a filled rect, attempting to disguise sensitive text as an authorized label.
+    let ops = vec![
+        Operation::new("q", vec![]),
+        Operation::new("rg", vec![0.into(), 0.into(), 0.into()]),
+        Operation::new("re", vec![96.into(), 692.into(), 240.into(), 24.into()]),
+        Operation::new("f", vec![]),
+        Operation::new(
+            "BMC",
+            vec![Object::Name(b"PDFusionRedactionLabel".to_vec())],
+        ),
+        Operation::new("BT", vec![]),
+        Operation::new(
+            "Tf",
+            vec![Object::Name(b"PdfusionRedFont".to_vec()), 10.into()],
+        ),
+        Operation::new("Td", vec![100.into(), 700.into()]),
+        Operation::new("Tj", vec![Object::string_literal("CONFIDENTIAL_SSN_9988")]),
+        Operation::new("ET", vec![]),
+        Operation::new("EMC", vec![]),
+        Operation::new("Q", vec![]),
+    ];
+    let stream_id = doc.add_object(Stream::new(
+        dictionary! {},
+        Content { operations: ops }.encode().unwrap(),
+    ));
+    let page_id = doc.add_object(dictionary! {
+        "Type" => "Page",
+        "Parent" => pages_id,
+        "MediaBox" => vec![0.into(), 0.into(), 600.into(), 800.into()],
+        "Contents" => stream_id,
+        "Resources" => dictionary! {
+            "Font" => dictionary! { "PdfusionRedFont" => label_font_id },
+        },
+    });
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![page_id.into()],
+            "Count" => 1,
+        }),
+    );
+    let catalog_id = doc.add_object(dictionary! {
+        "Type" => "Catalog",
+        "Pages" => pages_id,
+    });
+    doc.trailer.set("Root", catalog_id);
+    doc.save(&pdf_path).unwrap();
+
+    // Case A: mismatched label ("REDACTED" configured vs secret stamped inside label BMC)
+    let mismatch_report = verify_redacted_pdf(&VerifyRedactedPdfRequest {
+        output_path: pdf_path.to_string_lossy().into_owned(),
+        regions: vec![RedactionRegionInput {
+            page_number: 1,
+            x: 96.0,
+            y: 84.0,
+            width: 240.0,
+            height: 24.0,
+            fill_color: "#000000".into(),
+            border_color: None,
+            border_width: None,
+            label: Some("REDACTED".into()),
+            selected_text: Some("CONFIDENTIAL_SSN_9988".into()),
+            source_type: Some("text".into()),
+        }],
+        expected_pages: Some(1),
+        rasterized_pages: None,
+    })
+    .unwrap();
+    assert!(!mismatch_report.passed);
+    assert!(!mismatch_report.text_verified);
+    assert!(mismatch_report.remaining_sensitive_matches >= 1);
+
+    // Case B: attacker sets label equal to the secret itself — MUST still be rejected
+    let echoed_secret_report = verify_redacted_pdf(&VerifyRedactedPdfRequest {
+        output_path: pdf_path.to_string_lossy().into_owned(),
+        regions: vec![RedactionRegionInput {
+            page_number: 1,
+            x: 96.0,
+            y: 84.0,
+            width: 240.0,
+            height: 24.0,
+            fill_color: "#000000".into(),
+            border_color: None,
+            border_width: None,
+            label: Some("CONFIDENTIAL_SSN_9988".into()),
+            selected_text: Some("CONFIDENTIAL_SSN_9988".into()),
+            source_type: Some("text".into()),
+        }],
+        expected_pages: Some(1),
+        rasterized_pages: None,
+    })
+    .unwrap();
+    assert!(!echoed_secret_report.passed);
+    assert!(!echoed_secret_report.text_verified);
+    assert!(echoed_secret_report.remaining_sensitive_matches >= 1);
 
     let _ = std::fs::remove_dir_all(dir);
 }
