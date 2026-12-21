@@ -10,12 +10,13 @@
 <img src="./docs/stickers/sticker-debian.svg" alt="Debian .deb Ready" width="175" />
 <img src="./docs/stickers/sticker-redact.svg" alt="True Redaction" width="175" />
 <img src="./docs/stickers/sticker-ghostscript.svg" alt="Ghostscript Optional" width="175" />
+<img src="./docs/stickers/sticker-privacy.svg" alt="Zero Telemetry" width="175" />
 
 </div>
 
 <br />
 
-**PDFusion** (`com.pdfusion.desktop`, `v1.0.0`) is an offline-first Linux desktop PDF toolkit built with **Tauri 2**, **Rust (`lopdf`)**, **React 19**, **TypeScript**, **Tailwind CSS**, **Zustand**, and **PDF.js (`pdfjs-dist`)**. Every PDF inspection, edit, merge, split, redaction, flatten, sanitization, and compression runs strictly locally on your machine with zero cloud uploads, accounts, or telemetry.
+**PDFusion** (`com.pdfusion.desktop`, `v1.0.0`) is an offline-first Linux desktop PDF toolkit built with **Tauri 2**, **Rust (`lopdf` 0.34)**, **React 19**, **TypeScript**, **Vite 8**, **Tailwind CSS 4**, **Zustand 5**, and **PDF.js (`pdfjs-dist`)**. Every PDF inspection, merge, split, page reorder, permanent redaction, flatten, metadata edit, sanitization, and compression runs strictly locally on your machine—with zero cloud uploads, zero accounts, and zero telemetry.
 
 ---
 
@@ -23,14 +24,17 @@
 
 - [Core Features](#core-features)
 - [Architecture & Stack](#architecture--stack)
+- [Project Structure](#project-structure)
+- [Available Scripts](#available-scripts)
 - [Quick Start (Development)](#quick-start-development)
-- [Creating the Ubuntu / Debian `.deb` Package](#creating-the-ubuntu--debian-deb-package)
+- [Step-by-Step: Creating the Ubuntu / Debian `.deb` Package](#step-by-step-creating-the-ubuntu--debian-deb-package)
   - [1. Install System Prerequisites](#1-install-system-prerequisites)
-  - [2. Install Project Dependencies & Run Verification](#2-install-project-dependencies--run-verification)
-  - [3. Build the Production `.deb` Bundle](#3-build-the-production-deb-bundle)
-  - [4. Inspect & Verify the Generated `.deb`](#4-inspect--verify-the-generated-deb)
-  - [5. Install, Launch & Uninstall on Ubuntu / Debian](#5-install-launch--uninstall-on-ubuntu--debian)
-  - [6. Optional Ghostscript Integration](#6-optional-ghostscript-integration)
+  - [2. Install Node.js & Rust Toolchains](#2-install-nodejs--rust-toolchains)
+  - [3. Install Project Dependencies & Run Verification](#3-install-project-dependencies--run-verification)
+  - [4. Build the Production `.deb` Package](#4-build-the-production-deb-package)
+  - [5. Inspect & Checksum the Generated `.deb`](#5-inspect--checksum-the-generated-deb)
+  - [6. Install, Launch, Upgrade & Uninstall](#6-install-launch-upgrade--uninstall)
+  - [7. Optional Ghostscript Integration](#7-optional-ghostscript-integration)
 - [Automated CI/CD `.deb` Builds (GitHub Actions)](#automated-cicd-deb-builds-github-actions)
 - [Security & Offline Guarantees](#security--offline-guarantees)
 - [Troubleshooting `.deb` Builds](#troubleshooting-deb-builds)
@@ -42,56 +46,124 @@
 | Tool | Route | Capabilities |
 | --- | --- | --- |
 | **Dashboard & Recent Library** | `/` | Local PDF import (native dialog + drag-and-drop), recent file persistence, password handling, quick workflow launch |
-| **Multi-Document Workspace** | `/workspace` | Open multiple PDFs side-by-side as crisp thumbnails, drag/drop reorder, cross-doc copy/move, zoom, crash-safe workspace recovery |
+| **Multi-Document Workspace** | `/workspace` | Open multiple PDFs side-by-side as thumbnails, drag-and-drop reorder, cross-document copy/move, zoom, crash-safe workspace recovery |
 | **Document Viewer** | `/viewer` | PDF.js canvas rendering, page thumbnails, zoom controls, page navigation, metadata summary, session-only encrypted unlock |
-| **Merge PDF** | `/merge` | Combine multiple PDFs, select/reorder individual pages, preview output structure, atomic export & verification |
+| **Merge PDF** | `/merge` | Combine multiple PDFs, select/reorder individual pages, preview output structure, atomic export & `lopdf` validation |
 | **Split & Extract PDF** | `/split` | Split by custom page ranges, every page, fixed intervals, or equal page groups with output validation |
-| **Organize Pages** | `/organize` | Visual grid reorder, 90°/180°/270° rotation, page duplication, deletion, and full undo/redo history |
-| **Permanent Redactor** | `/redact` | Search-assisted & manual region selection, true PDF content stream removal (`lopdf` text + graphics scrubbing), clean object rebuild |
+| **Organize Pages** | `/organize` | Visual grid reorder, 90°/180°/270° rotation, page duplication, deletion, and undo/redo history |
+| **Permanent Redactor** | `/redact` | Search-assisted & manual region selection, true PDF content stream removal (`lopdf` text + graphics scrubbing), clean object rebuild & verification |
 | **OCR-Free Compressor** | `/compress` | Local Ghostscript integration (`Balanced`, `Maximum`, `Print-Ready`, `Lossless`, `Custom`) with live progress, cancellation, and fallback guidance |
 | **Metadata & Security** | `/metadata` | Inspect/edit Info dictionary & XMP XML packets, inspect encryption/permissions/signatures/attachments, deep sanitize PDFs |
 | **Flatten PDF** | `/flatten` | Bake AcroForm fields, markup annotations, and OCG layers into static page streams (native `lopdf` or Ghostscript print-flatten) |
 | **Export Queue & History** | `/history` | Unified export manager, background queue, searchable/sortable local operation logs, CSV/JSON report export |
 | **Settings & Diagnostics** | `/settings` | Light/Dark themes, default export directory, temp file retention/cleanup, thumbnail cache control, sanitized diagnostic export |
+| **About & System Status** | `/about` | Application version, bundled engine details, and local Ghostscript runtime check |
 
 ---
 
 ## Architecture & Stack
 
-- **Frontend (`src/`)**: React 19, TypeScript, Vite 8, Tailwind CSS 4, Zustand 5, React Router 7, Lucide React, Motion, `pdfjs-dist`.
-- **Desktop Shell & PDF Engine (`src-tauri/`)**: Tauri 2, Rust, `lopdf` 0.34, `tauri-plugin-dialog`, `flate2`.
+- **Frontend (`src/`)**: React 19, TypeScript, Vite 8, Tailwind CSS 4, Zustand 5, React Router 7, `@dnd-kit`, Lucide React, Motion, `pdfjs-dist`.
+- **Desktop Shell & PDF Engine (`src-tauri/`)**: Tauri 2, Rust (edition 2021), `lopdf` 0.34, `tauri-plugin-dialog`, `flate2`, `serde` / `serde_json`.
 - **Optional System Engine**: System Ghostscript (`gs` >= 9.50) invoked directly without a shell using `-dSAFER`, `-f`, and runtime detection (`Recommends: ghostscript` in Debian control metadata).
-- **Packaging**: Tauri Linux Bundler configured in `src-tauri/tauri.conf.json` with custom `.desktop` entry (`src-tauri/pdfusion.desktop.hbs`) and multi-resolution icon set (`src-tauri/icons/`).
+- **Packaging**: Tauri Linux Bundler configured in `src-tauri/tauri.conf.json` (`Section: utils`, `Priority: optional`, `Category: Office`) with a custom desktop entry (`src-tauri/pdfusion.desktop.hbs`) and multi-resolution icons (`src-tauri/icons/`).
+
+---
+
+## Project Structure
+
+```text
+PDFusion/
+├── .github/workflows/
+│   └── build-linux.yml         # Automated Ubuntu 24.04 x86_64 CI & .deb release workflow
+├── docs/stickers/              # Custom die-cut SVG stickers & banners used in this README
+├── public/                     # Static offline assets (e.g. theme-init.js)
+├── src/                        # React 19 + TypeScript frontend
+│   ├── components/             # Layout, shared controls, dialogs, PDF viewers
+│   ├── hooks/                  # Reusable React hooks
+│   ├── pages/                  # Route views (Dashboard, Workspace, Viewer, Merge, Split, Organize, Redact, Compress, Metadata, Flatten, History, Settings, About)
+│   ├── routes/                 # Sidebar & navigation metadata
+│   ├── services/               # Tauri IPC wrappers & frontend helpers
+│   ├── store/ & stores/        # Zustand state stores + test suites
+│   ├── types/                  # Shared TypeScript definitions
+│   └── utils/                  # PDF coordinate, formatting, and validation helpers
+├── src-tauri/                  # Tauri 2 + Rust native backend
+│   ├── capabilities/
+│   │   └── default.json        # Least-privilege window, event, and file dialog permissions
+│   ├── icons/                  # 32x32, 64x64, 128x128, 128x128@2x, 256x256, 512x512, icon.png/svg
+│   ├── src/
+│   │   ├── commands/           # Tauri command handlers (app, document, file, merge, split, organize, redact, compress, metadata, flatten, workspace, phase9)
+│   │   ├── models/             # Serde request/response structs
+│   │   ├── services/           # Native Rust PDF, Ghostscript, sanitization, export, history & recovery services
+│   │   └── utils/              # Path safety, validation, orphan-object detection & atomic file helpers
+│   ├── Cargo.toml              # Rust dependencies (tauri 2, lopdf 0.34, flate2)
+│   ├── pdfusion.desktop.hbs    # Custom Linux .desktop launcher template
+│   └── tauri.conf.json         # App identity, strict CSP, and Linux .deb bundle config
+├── package.json                # Scripts & Node dependencies
+└── package-lock.json           # Reproducible npm lockfile (used with npm ci)
+```
+
+---
+
+## Available Scripts
+
+| Script | Command | Purpose |
+| --- | --- | --- |
+| `npm run dev` | `vite --port=3000 --host=0.0.0.0` | Start Vite frontend dev server (browser UI preview mode) |
+| `npm run build` | `vite build` | Build production frontend into `dist/` |
+| `npm run preview` | `vite preview` | Preview the built `dist/` bundle locally |
+| `npm run tauri:dev` | `tauri dev` | Launch full native Tauri 2 desktop app in dev mode |
+| `npm run tauri:build` | `tauri build` | Build production desktop app using configured targets (`deb`) |
+| `npm run build:deb` | `tauri build --bundles deb` | Explicitly compile release binary & bundle the `.deb` package |
+| `npm run typecheck` | `tsc --noEmit` | Run TypeScript type checking |
+| `npm run lint` | `tsc --noEmit` | Run lint/type validation |
+| `npm run test` | `tsx` test runners | Run frontend Zustand store & utility test suites |
+| `npm run test:rust` | `cargo test --manifest-path src-tauri/Cargo.toml` | Run all Rust backend unit tests |
+| `npm run clean` | `rm -rf dist server.js` | Remove compiled frontend artifacts |
 
 ---
 
 ## Quick Start (Development)
 
 ```bash
-# 1. Install JavaScript dependencies
-npm install
+# 1. Clone the repository
+git clone https://github.com/AdityaKU-2004/PDFusion.git
+cd PDFusion
 
-# 2. Run the Vite frontend preview (browser UI preview mode)
+# 2. Install locked JavaScript dependencies
+npm ci
+
+# 3. Run the browser UI preview (frontend only)
 npm run dev
 
-# 3. Run the full native Tauri 2 desktop application in development mode
+# 4. Run the full native Tauri 2 desktop app (Linux desktop + Rust backend)
 npm run tauri:dev
 ```
 
 ---
 
-## Creating the Ubuntu / Debian `.deb` Package
+## Step-by-Step: Creating the Ubuntu / Debian `.deb` Package
 
-PDFusion is configured to package cleanly as `PDFusion_1.0.0_amd64.deb` (`x86_64` / `amd64`) for Ubuntu 22.04+, Ubuntu 24.04+, Pop!\_OS, Linux Mint, and Debian-based distributions.
+<div align="center">
+
+<img src="./docs/stickers/sticker-deb-banner.svg" alt="Build the Ubuntu / Debian .deb Package" width="780" />
+
+</div>
+
+<br />
+
+PDFusion is pre-configured to produce **`PDFusion_1.0.0_amd64.deb`** (`x86_64` / `amd64`) for **Ubuntu 22.04 LTS**, **Ubuntu 24.04 LTS**, **Pop!\_OS**, **Linux Mint**, and **Debian 12+**.
 
 ### 1. Install System Prerequisites
 
-On Ubuntu or Debian (`x86_64`), install the required native WebKitGTK, GTK, SVG, and Debian packaging build libraries:
+Install WebKitGTK 4.1, GTK 3, `pkg-config`, SVG/icon tooling, and Debian packaging utilities:
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y \
   libwebkit2gtk-4.1-dev \
+  libgtk-3-dev \
+  pkg-config \
   build-essential \
   curl \
   wget \
@@ -104,138 +176,164 @@ sudo apt-get install -y \
   dpkg
 ```
 
-Ensure **Node.js (v20+ or v22 LTS)** and **Rust (`stable`)** are installed:
+> **Note:** `libwebkit2gtk-4.1-dev` requires Ubuntu 22.04+ or Debian 12+. If you are on an older distribution, build on an `ubuntu:24.04` container or use the included GitHub Actions workflow.
+
+### 2. Install Node.js & Rust Toolchains
+
+PDFusion builds cleanly with **Node.js 22 LTS** (v20+ supported) and **Rust `stable`**:
 
 ```bash
-# Install Rust if not already present
+# Install Rust via rustup (if not already installed)
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source "$HOME/.cargo/env"
 
-# Verify toolchains
-node -v
+# Verify both toolchains
+node -v       # v20+ / v22 LTS recommended
 npm -v
 rustc --version
 cargo --version
 ```
 
-### 2. Install Project Dependencies & Run Verification
+### 3. Install Project Dependencies & Run Verification
 
-Before building the `.deb` archive, install npm packages and verify TypeScript types, unit tests, and Rust compilation:
+Use `npm ci` so the installed packages match `package-lock.json` identically to CI:
 
 ```bash
-npm install
+npm ci
 
-# TypeScript & lint validation
+# TypeScript & lint verification
 npm run typecheck
 npm run lint
 
-# Frontend Zustand store & utility test suites
+# Frontend Zustand store & Phase 9/10 utility tests
 npm run test
 
-# Rust backend compile & unit tests
+# Rust backend compile check & unit tests
 cargo check --manifest-path src-tauri/Cargo.toml
 npm run test:rust
 ```
 
-### 3. Build the Production `.deb` Bundle
+### 4. Build the Production `.deb` Package
 
-Run the dedicated Debian packaging script:
+Run the Debian packaging script from the repository root:
 
 ```bash
 npm run build:deb
 ```
 
-What `npm run build:deb` executes under the hood (`tauri build --bundles deb`):
-1. Runs `npm run build` (`vite build`) to compile the optimized offline frontend into `dist/`.
-2. Compiles `src-tauri` in `--release` mode (`pdfusion` binary).
-3. Embeds `src-tauri/icons/{32x32,64x64,128x128,128x128@2x,256x256,512x512,icon}.png`.
-4. Generates the launcher entry from `src-tauri/pdfusion.desktop.hbs`.
-5. Produces the signed/structured Debian package under `src-tauri/target/release/bundle/deb/`.
+**Alternative build flags:**
 
-**Expected output artifact:**
+```bash
+# On low-RAM laptops / VMs (limits parallel rustc jobs to reduce peak memory)
+CARGO_BUILD_JOBS=2 npm run build:deb
+
+# With verbose build & bundler logs for debugging
+npx tauri build --bundles deb --verbose
+```
+
+**What `npm run build:deb` performs automatically:**
+1. Runs `npm run build` (`vite build`) to compile the offline React frontend into `dist/`.
+2. Compiles `src-tauri` in `--release` mode to generate the native `pdfusion` binary.
+3. Bundles icons from `src-tauri/icons/` (`32x32`, `64x64`, `128x128`, `128x128@2x`, `256x256`, `512x512`, `icon.png`).
+4. Renders the desktop entry from `src-tauri/pdfusion.desktop.hbs` (`Categories=Office;Utility;`, `StartupWMClass=PDFusion`).
+5. Writes the final Debian archive to:
 
 ```text
 src-tauri/target/release/bundle/deb/PDFusion_1.0.0_amd64.deb
 ```
 
-### 4. Inspect & Verify the Generated `.deb`
+*(Note: Tauri may lowercase or keep casing depending on bundler version—always locate the generated file with `find src-tauri/target/release/bundle/deb -maxdepth 1 -name "*.deb"`.)*
 
-Verify package metadata, Debian control fields (`Package: pdfusion`, `Version: 1.0.0`, `Architecture: amd64`, `Recommends: ghostscript`), installed file paths, and generate a SHA-256 checksum:
+### 5. Inspect & Checksum the Generated `.deb`
+
+Verify the package control metadata (`Package: pdfusion`, `Version: 1.0.0`, `Architecture: amd64`, `Section: utils`, `Priority: optional`, `Recommends: ghostscript`), list every installed path, and generate a SHA-256 checksum:
 
 ```bash
 DEB_FILE=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name "*.deb" | head -n 1)
+echo "Built package: $DEB_FILE"
 
-# Inspect package control metadata
+# Inspect Debian control fields and dependencies
 dpkg-deb --info "$DEB_FILE"
 
-# List all files inside the Debian archive (.desktop, binary, icons)
+# List every file that will be installed on the system
 dpkg-deb --contents "$DEB_FILE"
 
-# Generate SHA-256 verification checksum
+# Generate and display a SHA-256 checksum file
 sha256sum "$DEB_FILE" > "${DEB_FILE}.sha256"
 cat "${DEB_FILE}.sha256"
+
+# Optional: validate Debian packaging hygiene (if lintian is installed)
+# sudo apt-get install -y lintian && lintian "$DEB_FILE"
 ```
 
-Expected files inside the `.deb` archive include:
-- `/usr/bin/pdfusion` — Native Rust + Tauri desktop executable
+Expected files inside the `.deb` archive:
+- `/usr/bin/pdfusion` — Native Rust + Tauri 2 executable
 - `/usr/share/applications/PDFusion.desktop` — Application menu launcher (`Office` & `Utility`)
 - `/usr/share/icons/hicolor/*/apps/pdfusion.png` — Multi-resolution application icons
 
-### 5. Install, Launch & Uninstall on Ubuntu / Debian
+### 6. Install, Launch, Upgrade & Uninstall
 
-Install using `apt` (recommended — resolves shared libraries and optional Ghostscript recommendations cleanly):
+**Install (recommended via `apt`):** resolves shared libraries and suggests optional `ghostscript` automatically:
 
 ```bash
-sudo apt install ./src-tauri/target/release/bundle/deb/PDFusion_1.0.0_amd64.deb
+DEB_FILE=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name "*.deb" | head -n 1)
+sudo apt install "./$DEB_FILE"
 ```
 
-Or install directly via `dpkg`:
+**Alternative install via `dpkg`:**
 
 ```bash
-sudo dpkg -i src-tauri/target/release/bundle/deb/PDFusion_1.0.0_amd64.deb
+DEB_FILE=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name "*.deb" | head -n 1)
+sudo dpkg -i "$DEB_FILE"
 sudo apt-get install -f
 ```
 
 **Launch PDFusion:**
-- Open **PDFusion** from your GNOME / KDE / XFCE Application Menu, **or**
-- Launch from terminal:
+- Open **PDFusion** from your GNOME / KDE / XFCE application menu, **or**
+- Run from a terminal:
 
 ```bash
 pdfusion
 ```
 
+**Upgrade to a newer `.deb`:** simply install the newer `.deb` over the existing one with `sudo apt install "./$DEB_FILE"`.
+
 **Uninstall cleanly:**
 
 ```bash
+# Remove application binary, launcher, and icons
 sudo apt remove pdfusion
-# Or remove package including configuration files:
+
+# Or purge package along with package-managed configuration files
 sudo apt purge pdfusion
 ```
 
-### 6. Optional Ghostscript Integration
+### 7. Optional Ghostscript Integration
 
-PDFusion does **not** bundle GPL Ghostscript binaries inside the `.deb`. All core PDF tools (Merge, Split, Organize, Redact, Metadata/Sanitize, Native Flatten, Viewer, Workspace) run out of the box with zero external binaries.
+PDFusion does **not** bundle GPL Ghostscript binaries inside the `.deb`. All core tools—Merge, Split, Organize, Permanent Redact, Metadata/Sanitize, Native Flatten, Viewer, and Workspace—work immediately with zero external binaries.
 
-To enable Ghostscript compression and Ghostscript print-flattening:
+To enable **OCR-free PDF compression** and **Ghostscript print-flattening**:
 
 ```bash
 sudo apt-get update && sudo apt-get install -y ghostscript
 gs --version   # Recommended >= 9.50
 ```
 
-If Ghostscript is missing, PDFusion displays an inline Ubuntu install instruction banner while keeping all other PDF workflows active.
+When Ghostscript is not installed, PDFusion keeps every other workflow active and displays a clear Ubuntu install banner on the Compress screen.
 
 ---
 
 ## Automated CI/CD `.deb` Builds (GitHub Actions)
 
-This repository includes `.github/workflows/build-linux.yml`, which automatically runs on `push` to `main`, `pull_request` to `main`, `workflow_dispatch`, and version tags (`v*`):
+This repository includes [`.github/workflows/build-linux.yml`](./.github/workflows/build-linux.yml), which builds and verifies the `.deb` on **`ubuntu-24.04`** on every `push` to `main`, `pull_request` to `main`, manual `workflow_dispatch`, and version tag (`v*`):
 
-1. Installs Tauri WebKitGTK 4.1 + Debian build dependencies on `ubuntu-24.04`.
-2. Runs `npm run typecheck`, `npm run lint`, `npm run test`, `cargo check`, and `npm run test:rust`.
-3. Builds the production `.deb` via `npm run build:deb`.
-4. Verifies `dpkg-deb --info`, `dpkg-deb --contents`, and generates a `.sha256` checksum.
-5. Uploads `pdfusion-linux-amd64-deb` as a workflow artifact, and publishes a **GitHub Release** automatically when pushing a version tag:
+1. Installs all Tauri WebKitGTK 4.1, GTK 3, `pkg-config`, and Debian build dependencies.
+2. Sets up Node.js 22 LTS (with `package-lock.json` caching) and Rust `stable` (with Cargo target caching).
+3. Runs `npm ci`, `npm run typecheck`, `npm run lint`, `npm run test`, `cargo check --manifest-path src-tauri/Cargo.toml`, and `npm run test:rust`.
+4. Builds the production `.deb` via `npm run build:deb`.
+5. Verifies the artifact with `dpkg-deb --info`, `dpkg-deb --contents`, and writes a `.sha256` checksum.
+6. Uploads **`pdfusion-linux-amd64-deb`** as a downloadable workflow artifact (containing both `.deb` and `.deb.sha256`).
+7. Automatically publishes a **GitHub Release** with the `.deb` and checksum attached whenever you push a version tag:
 
 ```bash
 git tag v1.0.0
@@ -246,10 +344,11 @@ git push origin v1.0.0
 
 ## Security & Offline Guarantees
 
-- **Strict Content Security Policy**: Configured in `src-tauri/tauri.conf.json` (`default-src 'self'`, no remote fonts, no inline scripts via `public/theme-init.js`, `object-src 'none'`).
-- **Least-Privilege Capabilities**: `src-tauri/capabilities/default.json` grants only native open/save dialogs and core window/event IPC — no unrestricted filesystem or shell plugin permissions.
-- **Path & Input Hardening**: Null-byte rejection, canonical path distinctness checks preventing accidental source overwrites, atomic temp-file writes with post-write `lopdf` validation, and sanitized error messages that never log passwords or redacted text.
-- **Clean Shutdown**: Window close triggers active job cancellation flags and purges stale PDFusion scratch files.
+- **Strict Content Security Policy**: Defined in `src-tauri/tauri.conf.json` (`default-src 'self'`, `script-src 'self'`, no remote fonts, no inline scripts via `public/theme-init.js`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`).
+- **Least-Privilege Capabilities**: `src-tauri/capabilities/default.json` grants only native open/save dialogs and core window/app/event IPC—no unrestricted filesystem or shell plugin access.
+- **Hardened File & PDF Processing**: Null-byte rejection, canonical path distinctness checks preventing accidental source overwrites, atomic temp-file writes with post-write `lopdf` structural validation, and sanitized errors that never expose passwords or redacted text.
+- **Safe Ghostscript Execution**: Executed directly with `-dSAFER` and `-f` without a shell wrapper.
+- **Clean Shutdown**: Closing the window triggers active job cancellation flags and cleans up PDFusion scratch files.
 
 ---
 
@@ -257,7 +356,10 @@ git push origin v1.0.0
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `webkit2gtk-4.1` not found | Building on an older Ubuntu (< 22.04) lacking WebKitGTK 4.1 | Use Ubuntu 22.04+ / 24.04+ or `.github/workflows/build-linux.yml` (`ubuntu-24.04`) |
-| `failed to run custom build command for ...` / missing `librsvg` or `patchelf` | Missing Linux Tauri system library | Re-run the full `sudo apt-get install` prerequisite block above |
-| Rust linker killed by OOM on low-RAM VM | Parallel release LTO/codegen exhausting memory | Run `CARGO_BUILD_JOBS=2 npm run build:deb` |
-| Ghostscript compression disabled in app | `gs` binary absent or older than 9.50 | Install `sudo apt install -y ghostscript` |
+| `Dependencies lock file is not found` in CI | Missing or untracked `package-lock.json` | Ensure `package-lock.json` is committed and synced with `package.json`, then use `npm ci` |
+| `webkit2gtk-4.1` or `gtk+-3.0` not found | Building on Ubuntu < 22.04 or missing dev packages | Use Ubuntu 22.04+ / 24.04+ / Debian 12+ and re-run the full `apt-get install` block above |
+| `pkg-config` / `librsvg` / `patchelf` build script error | Missing Linux native build tooling | Install `pkg-config librsvg2-dev patchelf libayatana-appindicator3-dev libxdo-dev libssl-dev` |
+| Rust linker killed (`SIGKILL` / OOM) on low-RAM VM | Parallel release compilation exhausting memory | Run `CARGO_BUILD_JOBS=2 npm run build:deb` (or `CARGO_BUILD_JOBS=1`) |
+| `tauri` command not found | Dependencies not installed or running outside repo root | Run `npm ci` from the repository root, then run `npm run build:deb` |
+| `.deb` filename differs slightly from example | Bundler casing/version variations | Locate the output dynamically: `find src-tauri/target/release/bundle/deb -name "*.deb"` |
+| Ghostscript compression disabled in app | `gs` binary absent or older than 9.50 | Install `sudo apt-get update && sudo apt-get install -y ghostscript` |
