@@ -261,11 +261,75 @@ fn enqueue_object_references(
     }
 }
 
+fn is_trailer_xref_stream(doc: &Document, id: ObjectId, root_id: ObjectId) -> bool {
+    let Some(Object::Stream(stream)) = doc.objects.get(&id) else {
+        return false;
+    };
+    let is_xref_type = stream
+        .dict
+        .get(b"Type")
+        .and_then(|o| o.as_name_str())
+        .ok()
+        == Some("XRef");
+    if !is_xref_type {
+        return false;
+    }
+    let has_valid_size = matches!(stream.dict.get(b"Size"), Ok(Object::Integer(n)) if *n > 0);
+    let has_valid_w = matches!(
+        stream.dict.get(b"W"),
+        Ok(Object::Array(w)) if w.len() == 3 && w.iter().all(|v| matches!(v, Object::Integer(_)))
+    );
+    let matches_root = stream
+        .dict
+        .get(b"Root")
+        .and_then(|o| o.as_reference())
+        .ok()
+        == Some(root_id);
+    has_valid_size && has_valid_w && matches_root
+}
+
+/// Formats a human-readable diagnostic label for an object ID, including its PDF object kind
+/// and `/Type` / `/Subtype` names when present (for both dictionaries and streams).
+pub fn describe_pdf_object(doc: &Document, id: ObjectId) -> String {
+    let format_dict_tags = |kind: &str, dict: &Dictionary| -> String {
+        let obj_type = dict.get(b"Type").and_then(|o| o.as_name_str()).ok();
+        let subtype = dict.get(b"Subtype").and_then(|o| o.as_name_str()).ok();
+        match (obj_type, subtype) {
+            (Some(t), Some(st)) => format!("{} {} ({kind} /Type={t} /Subtype={st})", id.0, id.1),
+            (Some(t), None) => format!("{} {} ({kind} /Type={t})", id.0, id.1),
+            (None, Some(st)) => format!("{} {} ({kind} /Subtype={st})", id.0, id.1),
+            (None, None) => format!("{} {} ({kind})", id.0, id.1),
+        }
+    };
+
+    match doc.objects.get(&id) {
+        Some(Object::Stream(stream)) => format_dict_tags("Stream", &stream.dict),
+        Some(Object::Dictionary(dict)) => format_dict_tags("Dict", dict),
+        Some(Object::Array(items)) => format!("{} {} (Array len={})", id.0, id.1, items.len()),
+        Some(Object::Reference(target)) => {
+            format!("{} {} (Ref {} {})", id.0, id.1, target.0, target.1)
+        }
+        Some(Object::Null) => format!("{} {} (Null)", id.0, id.1),
+        Some(Object::Integer(v)) => format!("{} {} (Int {v})", id.0, id.1),
+        Some(Object::Real(v)) => format!("{} {} (Real {v})", id.0, id.1),
+        Some(Object::Boolean(v)) => format!("{} {} (Bool {v})", id.0, id.1),
+        Some(Object::Name(name)) => {
+            format!("{} {} (Name /{})", id.0, id.1, String::from_utf8_lossy(name))
+        }
+        Some(Object::String(..)) => format!("{} {} (String)", id.0, id.1),
+        None => format!("{} {} (Missing)", id.0, id.1),
+    }
+}
+
 /// Returns all indirect `ObjectId`s in `doc.objects` that are unreachable from
-/// `trailer.Root` (or `trailer.Info`, when present as an indirect reference).
+/// `trailer.Root` (or `trailer.Info`, when present as an indirect reference), excluding
+/// at most one valid trailer `/Type /XRef` cross-reference stream matching `trailer.Root`
+/// when no `/Prev` incremental update marker is present.
 pub fn find_orphaned_object_ids(doc: &Document) -> Vec<ObjectId> {
     let Ok(Object::Reference(root_id)) = doc.trailer.get(b"Root") else {
-        return doc.objects.keys().copied().collect();
+        let mut all_ids: Vec<ObjectId> = doc.objects.keys().copied().collect();
+        all_ids.sort();
+        return all_ids;
     };
 
     let mut reachable: HashSet<ObjectId> = HashSet::new();
@@ -285,11 +349,29 @@ pub fn find_orphaned_object_ids(doc: &Document) -> Vec<ObjectId> {
         }
     }
 
-    doc.objects
+    let mut orphans: Vec<ObjectId> = doc
+        .objects
         .keys()
         .copied()
         .filter(|id| !reachable.contains(id))
-        .collect()
+        .collect();
+    orphans.sort();
+
+    // Per ISO 32000-1 §7.5.8, a PDF 1.5+ cross-reference stream (/Type /XRef) is located
+    // via startxref and is never referenced by /Root or /Info. Exempt it ONLY when there is
+    // no incremental /Prev chain and exactly one valid trailer XRef stream exists.
+    if !doc.trailer.has(b"Prev") {
+        let xref_indices: Vec<usize> = orphans
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, id)| is_trailer_xref_stream(doc, *id, *root_id).then_some(idx))
+            .collect();
+        if xref_indices.len() == 1 {
+            orphans.remove(xref_indices[0]);
+        }
+    }
+
+    orphans
 }
 
 /// Removes all indirect objects from `doc` that cannot be reached from `trailer.Root`
@@ -368,5 +450,122 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(dir);
     }
-}
 
+    fn build_minimal_doc() -> (Document, ObjectId) {
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let stream_id = doc.add_object(Stream::new(dictionary! {}, b"BT ET".to_vec()));
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+            "Contents" => stream_id,
+        });
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![page_id.into()],
+                "Count" => 1,
+            }),
+        );
+        let catalog_id = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        doc.trailer.set("Root", catalog_id);
+        (doc, catalog_id)
+    }
+
+    fn make_xref_stream(root_id: ObjectId, size: i64) -> Stream {
+        Stream::new(
+            dictionary! {
+                "Type" => "XRef",
+                "Size" => size,
+                "W" => vec![1.into(), 2.into(), 1.into()],
+                "Root" => root_id,
+            },
+            vec![0, 0, 0, 0],
+        )
+    }
+
+    #[test]
+    fn find_orphaned_object_ids_exempts_only_single_valid_trailer_xref_stream() {
+        // 1. Clean doc + single valid trailer /Type /XRef stream (no /Prev) => no orphans
+        let (mut doc, catalog_id) = build_minimal_doc();
+        assert!(find_orphaned_object_ids(&doc).is_empty());
+        let xref_id = doc.add_object(make_xref_stream(catalog_id, (doc.max_id + 2) as i64));
+        assert!(find_orphaned_object_ids(&doc).is_empty());
+
+        // 2. Real unreferenced object is still flagged alongside the valid /XRef stream
+        let orphan_font_id = doc.add_object(dictionary! {
+            "Type" => "Font",
+            "Subtype" => "Type1",
+            "BaseFont" => "Helvetica",
+        });
+        assert_eq!(find_orphaned_object_ids(&doc), vec![orphan_font_id]);
+        doc.objects.remove(&orphan_font_id);
+
+        // 3. Adding a second valid /Type /XRef stream flags both
+        let second_xref_id = doc.add_object(make_xref_stream(catalog_id, (doc.max_id + 2) as i64));
+        assert_eq!(find_orphaned_object_ids(&doc), vec![xref_id, second_xref_id]);
+        doc.objects.remove(&second_xref_id);
+
+        // 4. Setting /Prev on trailer disables the exemption
+        doc.trailer.set("Prev", 123);
+        assert_eq!(find_orphaned_object_ids(&doc), vec![xref_id]);
+        doc.trailer.remove(b"Prev");
+
+        // 5. Mismatched /Root inside /Type /XRef stream is flagged
+        doc.objects.remove(&xref_id);
+        let bad_root: ObjectId = (999, 0);
+        let bad_xref_id = doc.add_object(make_xref_stream(bad_root, (doc.max_id + 2) as i64));
+        assert_eq!(find_orphaned_object_ids(&doc), vec![bad_xref_id]);
+        doc.objects.remove(&bad_xref_id);
+
+        // 6. Unreferenced /Type /ObjStm stream is flagged
+        let objstm_id = doc.add_object(Stream::new(
+            dictionary! {
+                "Type" => "ObjStm",
+                "N" => 0,
+                "First" => 0,
+            },
+            vec![],
+        ));
+        assert_eq!(find_orphaned_object_ids(&doc), vec![objstm_id]);
+    }
+
+    #[test]
+    fn describe_pdf_object_reports_kind_type_and_subtype() {
+        let (mut doc, catalog_id) = build_minimal_doc();
+        let xref_id = doc.add_object(make_xref_stream(catalog_id, 10));
+        let font_id = doc.add_object(dictionary! {
+            "Type" => "Font",
+            "Subtype" => "Type1",
+        });
+        let raw_stream_id = doc.add_object(Stream::new(dictionary! {}, b"x".to_vec()));
+        let int_id = doc.add_object(Object::Integer(42));
+        let missing_id: ObjectId = (999, 0);
+
+        assert_eq!(
+            describe_pdf_object(&doc, xref_id),
+            format!("{} {} (Stream /Type=XRef)", xref_id.0, xref_id.1)
+        );
+        assert_eq!(
+            describe_pdf_object(&doc, font_id),
+            format!("{} {} (Dict /Type=Font /Subtype=Type1)", font_id.0, font_id.1)
+        );
+        assert_eq!(
+            describe_pdf_object(&doc, raw_stream_id),
+            format!("{} {} (Stream)", raw_stream_id.0, raw_stream_id.1)
+        );
+        assert_eq!(
+            describe_pdf_object(&doc, int_id),
+            format!("{} {} (Int 42)", int_id.0, int_id.1)
+        );
+        assert_eq!(
+            describe_pdf_object(&doc, missing_id),
+            format!("{} {} (Missing)", missing_id.0, missing_id.1)
+        );
+    }
+}

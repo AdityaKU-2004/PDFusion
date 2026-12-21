@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use lopdf::xref::XrefType;
 use lopdf::{dictionary, Document, Object, ObjectId};
 
 use crate::models::merge::{
@@ -373,6 +374,7 @@ where
     // Remove unreachable objects from unselected pages/catalogs and compact IDs cleanly
     prune_unreachable_objects(&mut result_doc);
     result_doc.renumber_objects();
+    result_doc.reference_table.cross_reference_type = XrefType::CrossReferenceTable;
 
     let temp_output = build_temp_output_path(&output_path);
     check_cancelled(&cancel_flag, Some(&temp_output))?;
@@ -455,7 +457,7 @@ mod tests {
     use super::*;
     use crate::models::merge::MergeSourceInput;
     use crate::utils::pdf_coordinates::obj_as_f64;
-    use crate::utils::pdf_validation::find_orphaned_object_ids;
+    use crate::utils::pdf_validation::{describe_pdf_object, find_orphaned_object_ids};
     use lopdf::content::{Content, Operation};
     use lopdf::Stream;
 
@@ -609,7 +611,15 @@ mod tests {
         // Verify distinct page ObjectIds, zero orphans, and preserved MediaBox sizes
         // (lopdf serializes integral floats such as 792.0/612.0 as PDF integers).
         let loaded = Document::load(&out).expect("reload merged");
-        assert!(find_orphaned_object_ids(&loaded).is_empty());
+        let orphans = find_orphaned_object_ids(&loaded);
+        let orphan_details: Vec<String> = orphans
+            .iter()
+            .map(|id| describe_pdf_object(&loaded, *id))
+            .collect();
+        assert!(
+            orphans.is_empty(),
+            "Unexpected orphaned objects in merged PDF: {orphan_details:?}"
+        );
         let pages = loaded.get_pages();
         assert_eq!(pages.len(), 6);
         let distinct_ids: std::collections::HashSet<_> = pages.values().copied().collect();
@@ -772,7 +782,15 @@ mod tests {
         assert_eq!(summary.total_pages, 3);
 
         let loaded = Document::load(&out).unwrap();
-        assert!(find_orphaned_object_ids(&loaded).is_empty());
+        let orphans = find_orphaned_object_ids(&loaded);
+        let orphan_details: Vec<String> = orphans
+            .iter()
+            .map(|id| describe_pdf_object(&loaded, *id))
+            .collect();
+        assert!(
+            orphans.is_empty(),
+            "Unexpected orphaned objects in complex merged PDF: {orphan_details:?}"
+        );
         let pages = loaded.get_pages();
         let out_p1 = loaded.get_dictionary(*pages.get(&1).unwrap()).unwrap();
         assert!(out_p1.has(b"Resources"));

@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
+use lopdf::xref::XrefType;
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream};
 
 use crate::utils::pdf_coordinates::{obj_as_f64, PdfUserRect};
@@ -350,10 +351,17 @@ pub fn rebuild_sanitized_document(
     clean_doc.trailer.remove(b"XRefStm");
     clean_doc.trailer.remove(b"ID");
     clean_doc.trailer.remove(b"Encrypt");
+    clean_doc.reference_table.cross_reference_type = XrefType::CrossReferenceTable;
     clean_doc.max_id = next_id.saturating_sub(1);
 
     // Defense-in-depth: guarantee zero unreachable objects remain in the serialized object map.
     prune_unreachable_objects(&mut clean_doc);
+    clean_doc.max_id = clean_doc
+        .objects
+        .keys()
+        .map(|&(id, _)| id)
+        .max()
+        .unwrap_or(0);
 
     Ok(clean_doc)
 }

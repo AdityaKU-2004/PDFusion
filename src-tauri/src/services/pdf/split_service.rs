@@ -708,7 +708,7 @@ pub fn validate_split_configuration(
 mod tests {
     use super::*;
     use crate::utils::pdf_coordinates::obj_as_f64;
-    use crate::utils::pdf_validation::find_orphaned_object_ids;
+    use crate::utils::pdf_validation::{describe_pdf_object, find_orphaned_object_ids};
     use lopdf::content::{Content, Operation};
     use lopdf::{dictionary, Object, Stream};
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -810,7 +810,15 @@ mod tests {
         assert_eq!(s2.total_pages_processed, 3);
 
         let reloaded = Document::load(&out_multi).unwrap();
-        assert!(find_orphaned_object_ids(&reloaded).is_empty());
+        let orphans = find_orphaned_object_ids(&reloaded);
+        let orphan_details: Vec<String> = orphans
+            .iter()
+            .map(|id| describe_pdf_object(&reloaded, *id))
+            .collect();
+        assert!(
+            orphans.is_empty(),
+            "Unexpected orphaned objects in extracted PDF: {orphan_details:?}"
+        );
         assert_eq!(reloaded.get_pages().len(), 3);
         let p1_dict = reloaded
             .get_dictionary(*reloaded.get_pages().get(&1).unwrap())
@@ -1012,7 +1020,15 @@ mod tests {
         assert_eq!(summary.total_pages_processed, 3);
 
         let reloaded = Document::load(&out).unwrap();
-        assert!(find_orphaned_object_ids(&reloaded).is_empty());
+        let orphans = find_orphaned_object_ids(&reloaded);
+        let orphan_details: Vec<String> = orphans
+            .iter()
+            .map(|id| describe_pdf_object(&reloaded, *id))
+            .collect();
+        assert!(
+            orphans.is_empty(),
+            "Unexpected orphaned objects in complex extracted PDF: {orphan_details:?}"
+        );
         let pages = reloaded.get_pages();
 
         // Output page 1 came from source page 3 (792 x 612, Rotate 270)

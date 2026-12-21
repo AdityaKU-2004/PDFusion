@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::Path;
 
+use lopdf::xref::XrefType;
 use lopdf::{dictionary, Document, Object, ObjectId};
 
 use crate::models::export::build_temp_pdf_path;
@@ -153,6 +154,7 @@ pub fn build_extracted_document(
 
     prune_unreachable_objects(&mut out_doc);
     out_doc.renumber_objects();
+    out_doc.reference_table.cross_reference_type = XrefType::CrossReferenceTable;
     Ok(out_doc)
 }
 

@@ -12,7 +12,7 @@ use crate::utils::pdf_coordinates::{
     extract_page_geometry, obj_as_f64, parse_hex_color, validate_and_map_region, Matrix2D,
     PdfUserRect,
 };
-use crate::utils::pdf_validation::find_orphaned_object_ids;
+use crate::utils::pdf_validation::{describe_pdf_object, find_orphaned_object_ids};
 
 fn normalize_text_for_match(input: &str) -> String {
     input
@@ -224,24 +224,13 @@ pub fn verify_redacted_pdf_file(
         }
     }
 
-    let mut orphaned_ids = find_orphaned_object_ids(&doc);
-    orphaned_ids.sort();
+    let orphaned_ids = find_orphaned_object_ids(&doc);
     let orphaned_object_count = orphaned_ids.len() as u32;
     if orphaned_object_count > 0 {
         let details = orphaned_ids
             .iter()
             .take(8)
-            .map(|id| {
-                let obj_type = doc
-                    .get_dictionary(*id)
-                    .ok()
-                    .and_then(|d| d.get(b"Type").ok())
-                    .and_then(|o| o.as_name_str().ok());
-                match obj_type {
-                    Some(t) => format!("{} {} ({t})", id.0, id.1),
-                    None => format!("{} {}", id.0, id.1),
-                }
-            })
+            .map(|id| describe_pdf_object(&doc, *id))
             .collect::<Vec<_>>()
             .join(", ");
         diagnostics.push(format!(
