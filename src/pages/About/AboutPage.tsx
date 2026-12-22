@@ -4,7 +4,43 @@ import { Link } from 'react-router-dom';
 import { PdfusionLogo } from '@/src/components/common/PdfusionLogo';
 import { getDesktopAppInfo, type TauriAppInfo } from '@/src/services/tauriBridge';
 
+type DiagramId = 'architecture' | 'workflow' | 'redaction';
+
+const DIAGRAM_TABS: {
+  id: DiagramId;
+  label: string;
+  src: string;
+  alt: string;
+  caption: string;
+}[] = [
+  {
+    id: 'architecture',
+    label: 'Architecture',
+    src: '/diagrams/architecture.svg',
+    alt: 'PDFusion System Architecture Diagram',
+    caption:
+      'Static layered overview of the React 19 UI, Tauri 2 IPC security boundary, Rust lopdf 0.34 core, local storage, and optional Ghostscript engine.',
+  },
+  {
+    id: 'workflow',
+    label: 'Live Flow',
+    src: '/diagrams/workflow-live.svg',
+    alt: 'PDFusion Live Processing Pipeline',
+    caption:
+      'Animated 6-stage offline pipeline from validated import through dual local engines, atomic write verification, and local history.',
+  },
+  {
+    id: 'redaction',
+    label: 'Live Redaction',
+    src: '/diagrams/redaction-live.svg',
+    alt: 'PDFusion Permanent Redaction and Verification Flow',
+    caption:
+      'Animated view of permanent content-stream scrubbing, clean XRef rebuild, and zero-residual/zero-orphan verification before commit.',
+  },
+];
+
 export const AboutPage: React.FC = () => {
+  const [activeDiagram, setActiveDiagram] = useState<DiagramId>('architecture');
   const [appInfo, setAppInfo] = useState<TauriAppInfo>({
     name: 'PDFusion',
     version: '1.0.0',
@@ -24,6 +60,9 @@ export const AboutPage: React.FC = () => {
       active = false;
     };
   }, []);
+
+  const currentDiagram =
+    DIAGRAM_TABS.find((t) => t.id === activeDiagram) ?? DIAGRAM_TABS[0];
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -95,6 +134,49 @@ export const AboutPage: React.FC = () => {
             Crafted with React 19, TypeScript, Vite, Tailwind CSS, Zustand, React Router, and Framer Motion.
           </p>
         </div>
+      </section>
+
+      {/* Architecture & Live Diagrams */}
+      <section className="surface-card p-6 space-y-4">
+        <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] pb-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+              Architecture &amp; Live Workflow
+            </h3>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Inspect PDFusion&apos;s layered offline stack and animated processing pipelines.
+            </p>
+          </div>
+          <div className="inline-flex rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5">
+            {DIAGRAM_TABS.map((tab) => {
+              const active = activeDiagram === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveDiagram(tab.id)}
+                  className={`rounded-[calc(var(--radius-md)-2px)] px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    active
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[#070A10]">
+          <img
+            src={currentDiagram.src}
+            alt={currentDiagram.alt}
+            className="block h-auto w-full"
+          />
+        </div>
+        <p className="text-xs text-[var(--text-secondary)]">
+          {currentDiagram.caption}
+        </p>
       </section>
 
       {/* Build & License Metadata */}

@@ -1,0 +1,184 @@
+<svg width="920" height="450" viewBox="0 0 920 450" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="wf-title wf-desc">
+  <title id="wf-title">PDFusion Live Processing Pipeline</title>
+  <desc id="wf-desc">Animated SVG diagram showing how PDFusion processes documents end-to-end offline: Import and Validate, Preview and Edit, Tauri 2 IPC, Dual Local Engines (Rust lopdf and optional Ghostscript), Atomic Write and Verification, and Export with Local History.</desc>
+  <style>
+    .flow-dash {
+      stroke-dasharray: 7 7;
+      animation: dashMove 1.4s linear infinite;
+    }
+    .flow-dash-green {
+      stroke-dasharray: 6 6;
+      animation: dashMove 1.8s linear infinite;
+    }
+    .pulse-ring {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: ringPulse 2.4s ease-in-out infinite;
+    }
+    .pulse-delay-1 { animation-delay: 0.4s; }
+    .pulse-delay-2 { animation-delay: 0.8s; }
+    .pulse-delay-3 { animation-delay: 1.2s; }
+    .pulse-delay-4 { animation-delay: 1.6s; }
+    .pulse-delay-5 { animation-delay: 2.0s; }
+    .live-dot {
+      animation: liveBlink 1.8s ease-in-out infinite;
+    }
+    @keyframes dashMove {
+      to { stroke-dashoffset: -28; }
+    }
+    @keyframes ringPulse {
+      0%, 100% { opacity: 0.28; transform: scale(1); }
+      50% { opacity: 0.9; transform: scale(1.06); }
+    }
+    @keyframes liveBlink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .flow-dash, .flow-dash-green, .pulse-ring, .live-dot {
+        animation: none;
+      }
+    }
+  </style>
+  <defs>
+    <linearGradient id="wfBg" x1="0" y1="0" x2="920" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#070A10"/>
+      <stop offset="55%" stop-color="#0C1424"/>
+      <stop offset="100%" stop-color="#080D16"/>
+    </linearGradient>
+    <filter id="glowBlue" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.5" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="glowGreen" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.5" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <marker id="wfArrowBlue" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0 0.5L6.5 3.5L0 6.5V0.5Z" fill="#65B5FF"/>
+    </marker>
+    <marker id="wfArrowGreen" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0 0.5L6.5 3.5L0 6.5V0.5Z" fill="#34D399"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="2" y="2" width="916" height="446" rx="20" fill="url(#wfBg)" stroke="#2677FF" stroke-opacity="0.35" stroke-width="2"/>
+
+  <!-- Header + Live Pill -->
+  <text x="34" y="36" fill="#FFFFFF" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="20" font-weight="800" letter-spacing="-0.2">How PDFusion Works — Live Pipeline</text>
+  <text x="34" y="55" fill="#94A3B8" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">End-to-end local document flow · Source PDFs stay untouched · Animated data packets show active IPC &amp; verification</text>
+
+  <rect x="752" y="22" width="134" height="28" rx="14" fill="#0B1D19" stroke="#16A36A" stroke-opacity="0.7"/>
+  <circle cx="771" cy="36" r="4.5" fill="#34D399" class="live-dot"/>
+  <text x="784" y="40" fill="#6EE7B7" font-family="ui-monospace, monospace" font-size="11" font-weight="700">LIVE · OFFLINE</text>
+
+  <!-- Row 1 Connectors -->
+  <line x1="278" y1="148" x2="334" y2="148" stroke="#2677FF" stroke-width="2" class="flow-dash" marker-end="url(#wfArrowBlue)"/>
+  <line x1="584" y1="148" x2="640" y2="148" stroke="#2677FF" stroke-width="2" class="flow-dash" marker-end="url(#wfArrowBlue)"/>
+
+  <!-- Row 1 -> Row 2 Bus -->
+  <path d="M 762 200 L 762 232 L 158 232 L 158 258" stroke="#34D399" stroke-width="2" fill="none" class="flow-dash-green" marker-end="url(#wfArrowGreen)"/>
+
+  <!-- Row 2 Connectors -->
+  <line x1="278" y1="312" x2="334" y2="312" stroke="#34D399" stroke-width="2" class="flow-dash-green" marker-end="url(#wfArrowGreen)"/>
+  <line x1="584" y1="312" x2="640" y2="312" stroke="#34D399" stroke-width="2" class="flow-dash-green" marker-end="url(#wfArrowGreen)"/>
+
+  <!-- Feedback Loop (Verify -> Discard on failure) & Cleanup -->
+  <path d="M 460 364 L 460 400 L 762 400 L 762 366" stroke="#F59E0B" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="4 5" fill="none"/>
+  <rect x="526" y="388" width="166" height="22" rx="6" fill="#171315" stroke="#F59E0B" stroke-opacity="0.45"/>
+  <text x="609" y="403" text-anchor="middle" fill="#FBBF24" font-family="ui-monospace, monospace" font-size="9.5" font-weight="600">Temp cleanup &amp; recovery</text>
+
+  <!-- Step 1 -->
+  <g>
+    <rect x="36" y="96" width="242" height="104" rx="14" fill="#101829" stroke="#2677FF" stroke-opacity="0.6" stroke-width="1.5" class="pulse-ring"/>
+    <rect x="36" y="96" width="242" height="104" rx="14" fill="#101829" stroke="#2677FF" stroke-opacity="0.45" stroke-width="1.5"/>
+    <circle cx="62" cy="122" r="13" fill="#2677FF"/>
+    <text x="62" y="126.5" text-anchor="middle" fill="#FFFFFF" font-family="ui-monospace, monospace" font-size="11.5" font-weight="800">01</text>
+    <text x="84" y="126" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700">Import &amp; Validate</text>
+    <text x="52" y="153" fill="#CBD5E1" font-family="system-ui, -apple-system, sans-serif" font-size="11">Native dialog or drag-and-drop</text>
+    <text x="52" y="170" fill="#94A3B8" font-family="ui-monospace, monospace" font-size="10">Extension + %PDF header check</text>
+    <text x="52" y="186" fill="#65B5FF" font-family="ui-monospace, monospace" font-size="10">Session-only unlock if encrypted</text>
+  </g>
+
+  <!-- Step 2 -->
+  <g>
+    <rect x="336" y="96" width="248" height="104" rx="14" fill="#101829" stroke="#2677FF" stroke-opacity="0.6" stroke-width="1.5" class="pulse-ring pulse-delay-1"/>
+    <rect x="336" y="96" width="248" height="104" rx="14" fill="#101829" stroke="#2677FF" stroke-opacity="0.45" stroke-width="1.5"/>
+    <circle cx="362" cy="122" r="13" fill="#3B82F6"/>
+    <text x="362" y="126.5" text-anchor="middle" fill="#FFFFFF" font-family="ui-monospace, monospace" font-size="11.5" font-weight="800">02</text>
+    <text x="384" y="126" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700">Preview &amp; Configure</text>
+    <text x="352" y="153" fill="#CBD5E1" font-family="system-ui, -apple-system, sans-serif" font-size="11">PDF.js renders local canvas pages</text>
+    <text x="352" y="170" fill="#94A3B8" font-family="ui-monospace, monospace" font-size="10">Zustand tracks order, crops, boxes</text>
+    <text x="352" y="186" fill="#65B5FF" font-family="ui-monospace, monospace" font-size="10">Undo/Redo + workspace snapshots</text>
+  </g>
+
+  <!-- Step 3 -->
+  <g>
+    <rect x="642" y="96" width="242" height="104" rx="14" fill="#16142B" stroke="#8B5CF6" stroke-opacity="0.65" stroke-width="1.5" class="pulse-ring pulse-delay-2"/>
+    <rect x="642" y="96" width="242" height="104" rx="14" fill="#16142B" stroke="#8B5CF6" stroke-opacity="0.45" stroke-width="1.5"/>
+    <circle cx="668" cy="122" r="13" fill="#7C3AED"/>
+    <text x="668" y="126.5" text-anchor="middle" fill="#FFFFFF" font-family="ui-monospace, monospace" font-size="11.5" font-weight="800">03</text>
+    <text x="690" y="126" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700">Tauri 2 IPC Bridge</text>
+    <text x="658" y="153" fill="#CBD5E1" font-family="system-ui, -apple-system, sans-serif" font-size="11">Typed command call + path checks</text>
+    <text x="658" y="170" fill="#94A3B8" font-family="ui-monospace, monospace" font-size="10">Live progress events to UI bar</text>
+    <text x="658" y="186" fill="#C4B5FD" font-family="ui-monospace, monospace" font-size="10">Atomic cancel flag on abort/close</text>
+  </g>
+
+  <!-- Step 4 (Dual Engine) -->
+  <g>
+    <rect x="36" y="260" width="242" height="104" rx="14" fill="#1A121C" stroke="#E11D48" stroke-opacity="0.65" stroke-width="1.5" class="pulse-ring pulse-delay-3"/>
+    <rect x="36" y="260" width="242" height="104" rx="14" fill="#1A121C" stroke="#E11D48" stroke-opacity="0.45" stroke-width="1.5"/>
+    <circle cx="62" cy="286" r="13" fill="#E11D48"/>
+    <text x="62" y="290.5" text-anchor="middle" fill="#FFFFFF" font-family="ui-monospace, monospace" font-size="11.5" font-weight="800">04</text>
+    <text x="84" y="290" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700">Dual Local Engines</text>
+    <rect x="50" y="306" width="214" height="22" rx="5" fill="#2A1220" stroke="#E11D48" stroke-opacity="0.5"/>
+    <text x="157" y="321" text-anchor="middle" fill="#FDA4AF" font-family="ui-monospace, monospace" font-size="9.5" font-weight="700">Rust lopdf 0.34 (core PDF ops)</text>
+    <rect x="50" y="333" width="214" height="22" rx="5" fill="#0B1F1C" stroke="#34D399" stroke-opacity="0.5"/>
+    <text x="157" y="348" text-anchor="middle" fill="#6EE7B7" font-family="ui-monospace, monospace" font-size="9.5" font-weight="700">gs -dSAFER (optional compress)</text>
+  </g>
+
+  <!-- Step 5 -->
+  <g>
+    <rect x="336" y="260" width="248" height="104" rx="14" fill="#1A1510" stroke="#F59E0B" stroke-opacity="0.65" stroke-width="1.5" class="pulse-ring pulse-delay-4"/>
+    <rect x="336" y="260" width="248" height="104" rx="14" fill="#1A1510" stroke="#F59E0B" stroke-opacity="0.45" stroke-width="1.5"/>
+    <circle cx="362" cy="286" r="13" fill="#D97706"/>
+    <text x="362" y="290.5" text-anchor="middle" fill="#FFFFFF" font-family="ui-monospace, monospace" font-size="11.5" font-weight="800">05</text>
+    <text x="384" y="290" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700">Atomic Write &amp; Verify</text>
+    <text x="352" y="317" fill="#CBD5E1" font-family="system-ui, -apple-system, sans-serif" font-size="11">Serialize to .tmp (never overwrite)</text>
+    <text x="352" y="334" fill="#94A3B8" font-family="ui-monospace, monospace" font-size="10">Reload · check pages &amp; MediaBox</text>
+    <text x="352" y="350" fill="#FBBF24" font-family="ui-monospace, monospace" font-size="10">Orphan &amp; residual-text gate</text>
+  </g>
+
+  <!-- Step 6 -->
+  <g>
+    <rect x="642" y="260" width="242" height="104" rx="14" fill="#0D1E1B" stroke="#16A36A" stroke-opacity="0.7" stroke-width="1.5" class="pulse-ring pulse-delay-5"/>
+    <rect x="642" y="260" width="242" height="104" rx="14" fill="#0D1E1B" stroke="#16A36A" stroke-opacity="0.5" stroke-width="1.5"/>
+    <circle cx="668" cy="286" r="13" fill="#16A36A"/>
+    <text x="668" y="290.5" text-anchor="middle" fill="#FFFFFF" font-family="ui-monospace, monospace" font-size="11.5" font-weight="800">06</text>
+    <text x="690" y="290" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700">Export &amp; Local Log</text>
+    <text x="658" y="317" fill="#CBD5E1" font-family="system-ui, -apple-system, sans-serif" font-size="11">Atomic rename to final .pdf path</text>
+    <text x="658" y="334" fill="#94A3B8" font-family="ui-monospace, monospace" font-size="10">Unified queue &amp; local history</text>
+    <text x="658" y="350" fill="#6EE7B7" font-family="ui-monospace, monospace" font-size="10">CSV / JSON report export ready</text>
+  </g>
+
+  <!-- Animated Moving Data Packets -->
+  <circle r="5" fill="#65B5FF" filter="url(#glowBlue)">
+    <animateMotion dur="1.8s" repeatCount="indefinite" path="M 278 148 L 334 148"/>
+  </circle>
+  <circle r="5" fill="#65B5FF" filter="url(#glowBlue)">
+    <animateMotion dur="1.8s" begin="0.6s" repeatCount="indefinite" path="M 584 148 L 640 148"/>
+  </circle>
+  <circle r="5" fill="#C4B5FD" filter="url(#glowBlue)">
+    <animateMotion dur="3.0s" begin="1.1s" repeatCount="indefinite" path="M 762 200 L 762 232 L 158 232 L 158 258"/>
+  </circle>
+  <circle r="5" fill="#34D399" filter="url(#glowGreen)">
+    <animateMotion dur="1.8s" begin="0.4s" repeatCount="indefinite" path="M 278 312 L 334 312"/>
+  </circle>
+  <circle r="5" fill="#34D399" filter="url(#glowGreen)">
+    <animateMotion dur="1.8s" begin="1.0s" repeatCount="indefinite" path="M 584 312 L 640 312"/>
+  </circle>
+
+  <!-- Footer Note -->
+  <text x="36" y="427" fill="#64748B" font-family="ui-monospace, monospace" font-size="10">All IPC stays inside Tauri's local loopback · Zero external network requests · Safe atomic replacement guarantees source PDF integrity</text>
+</svg>

@@ -23,7 +23,10 @@
 ## Table of Contents
 
 - [Core Features](#core-features)
-- [Architecture & Stack](#architecture--stack)
+- [Architecture & How It Works](#architecture--how-it-works)
+  - [System Architecture (Static SVG)](#system-architecture-static-svg)
+  - [End-to-End Processing Pipeline (Live SVG)](#end-to-end-processing-pipeline-live-svg)
+  - [Permanent Redaction Flow (Live SVG)](#permanent-redaction-flow-live-svg)
 - [Project Structure](#project-structure)
 - [Available Scripts](#available-scripts)
 - [Quick Start (Development)](#quick-start-development)
@@ -61,12 +64,38 @@
 
 ---
 
-## Architecture & Stack
+## Architecture & How It Works
 
 - **Frontend (`src/`)**: React 19, TypeScript, Vite 8, Tailwind CSS 4, Zustand 5, React Router 7, `@dnd-kit`, Lucide React, Motion, `pdfjs-dist`.
 - **Desktop Shell & PDF Engine (`src-tauri/`)**: Tauri 2, Rust (edition 2021), `lopdf` 0.34, `tauri-plugin-dialog`, `flate2`, `serde` / `serde_json`.
 - **Optional System Engine**: System Ghostscript (`gs` >= 9.50) invoked directly without a shell using `-dSAFER`, `-f`, and runtime detection (`Recommends: ghostscript` in Debian control metadata).
 - **Packaging**: Tauri Linux Bundler configured in `src-tauri/tauri.conf.json` (`Section: utils`, `Priority: optional`, `Category: Office`) with a custom desktop entry (`src-tauri/pdfusion.desktop.hbs`) and multi-resolution icons (`src-tauri/icons/`).
+
+### System Architecture (Static SVG)
+
+<div align="center">
+
+<img src="./docs/diagrams/architecture.svg" alt="PDFusion System Architecture Diagram" width="900" />
+
+</div>
+
+### End-to-End Processing Pipeline (Live SVG)
+
+Animated locally with pure CSS `@keyframes` and SVG `<animateMotion>` (zero JavaScript, works directly on GitHub and inside the offline desktop app):
+
+<div align="center">
+
+<img src="./docs/diagrams/workflow-live.svg" alt="PDFusion Live Processing Pipeline" width="900" />
+
+</div>
+
+### Permanent Redaction Flow (Live SVG)
+
+<div align="center">
+
+<img src="./docs/diagrams/redaction-live.svg" alt="PDFusion Permanent Redaction and Verification Flow" width="900" />
+
+</div>
 
 ---
 
@@ -76,8 +105,10 @@
 PDFusion/
 ├── .github/workflows/
 │   └── build-linux.yml         # Automated Ubuntu 24.04 x86_64 CI & .deb release workflow
-├── docs/stickers/              # Custom die-cut SVG stickers & banners used in this README
-├── public/                     # Static offline assets (e.g. theme-init.js)
+├── docs/
+│   ├── diagrams/               # Static architecture SVG & live animated workflow/redaction SVGs
+│   └── stickers/               # Custom die-cut SVG stickers & banners used in this README
+├── public/                     # Static offline assets (theme-init.js & diagrams/)
 ├── src/                        # React 19 + TypeScript frontend
 │   ├── components/             # Layout, shared controls, dialogs, PDF viewers
 │   ├── hooks/                  # Reusable React hooks

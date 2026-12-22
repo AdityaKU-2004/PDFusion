@@ -1,0 +1,103 @@
+<svg width="920" height="250" viewBox="0 0 920 250" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="red-title red-desc">
+  <title id="red-title">Permanent Redaction &amp; Verification Live Flow</title>
+  <desc id="red-desc">Animated SVG showing PDFusion's permanent redaction workflow: raw PDF streams are mapped, scrubbed of underlying text and graphics, rebuilt with a classic XRef table, verified for zero residual text and zero orphaned objects, and either saved safely or discarded.</desc>
+  <style>
+    .r-dash {
+      stroke-dasharray: 6 6;
+      animation: rMove 1.4s linear infinite;
+    }
+    .r-scan {
+      animation: scanBar 2.8s ease-in-out infinite;
+    }
+    @keyframes rMove {
+      to { stroke-dashoffset: -24; }
+    }
+    @keyframes scanBar {
+      0%, 100% { transform: translateX(0px); opacity: 0.4; }
+      50% { transform: translateX(128px); opacity: 0.95; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .r-dash, .r-scan { animation: none; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="redBg" x1="0" y1="0" x2="920" y2="250" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0A090F"/>
+      <stop offset="50%" stop-color="#14111B"/>
+      <stop offset="100%" stop-color="#0B111C"/>
+    </linearGradient>
+    <marker id="rArrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0 0.5L6.5 3.5L0 6.5V0.5Z" fill="#FBBF24"/>
+    </marker>
+    <marker id="rArrowOk" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0 0.5L6.5 3.5L0 6.5V0.5Z" fill="#34D399"/>
+    </marker>
+  </defs>
+
+  <rect x="2" y="2" width="916" height="246" rx="18" fill="url(#redBg)" stroke="#DC2626" stroke-opacity="0.45" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="32" y="34" fill="#FFFFFF" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="18" font-weight="800">Permanent Redaction &amp; Verification (No Fake Black Boxes)</text>
+  <text x="32" y="53" fill="#94A3B8" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="11.5">Underlying PDF text, vectors, and image pixels are permanently removed before rebuilding a clean document graph.</text>
+
+  <!-- Stage 1 -->
+  <rect x="32" y="80" width="166" height="122" rx="12" fill="#171422" stroke="#64748B" stroke-opacity="0.5" stroke-width="1.5"/>
+  <text x="48" y="102" fill="#CBD5E1" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700">1. SOURCE STREAM</text>
+  <rect x="48" y="114" width="134" height="8" rx="3" fill="#475569"/>
+  <rect x="48" y="130" width="134" height="12" rx="3" fill="#DC2626" fill-opacity="0.35" stroke="#EF4444"/>
+  <text x="54" y="139.5" fill="#FCA5A5" font-family="ui-monospace, monospace" font-size="8.5">SSN: 123-45-6789</text>
+  <rect x="48" y="150" width="102" height="8" rx="3" fill="#475569"/>
+  <text x="48" y="182" fill="#94A3B8" font-family="system-ui, -apple-system, sans-serif" font-size="10">Region mapped in PDF</text>
+  <text x="48" y="194" fill="#94A3B8" font-family="system-ui, -apple-system, sans-serif" font-size="10">user-space coords</text>
+
+  <!-- Arrow 1->2 -->
+  <line x1="198" y1="141" x2="232" y2="141" stroke="#FBBF24" stroke-width="2" class="r-dash" marker-end="url(#rArrow)"/>
+
+  <!-- Stage 2 -->
+  <rect x="234" y="80" width="174" height="122" rx="12" fill="#1F1218" stroke="#DC2626" stroke-opacity="0.65" stroke-width="1.5"/>
+  <text x="250" y="102" fill="#FCA5A5" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700">2. STREAM SCRUB</text>
+  <rect x="250" y="116" width="142" height="36" rx="6" fill="#0D0A0F" stroke="#DC2626" stroke-opacity="0.45"/>
+  <rect x="254" y="119" width="6" height="30" rx="2" fill="#F59E0B" class="r-scan"/>
+  <text x="321" y="138" text-anchor="middle" fill="#FDE68A" font-family="ui-monospace, monospace" font-size="9.5" font-weight="700">lopdf operator wipe</text>
+  <text x="250" y="172" fill="#CBD5E1" font-family="system-ui, -apple-system, sans-serif" font-size="10">Removes text, vectors,</text>
+  <text x="250" y="185" fill="#CBD5E1" font-family="system-ui, -apple-system, sans-serif" font-size="10">&amp; masks image pixels</text>
+
+  <!-- Arrow 2->3 -->
+  <line x1="408" y1="141" x2="442" y2="141" stroke="#FBBF24" stroke-width="2" class="r-dash" marker-end="url(#rArrow)"/>
+
+  <!-- Stage 3 -->
+  <rect x="444" y="80" width="174" height="122" rx="12" fill="#14182A" stroke="#2677FF" stroke-opacity="0.6" stroke-width="1.5"/>
+  <text x="460" y="102" fill="#93C5FD" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700">3. CLEAN REBUILD</text>
+  <rect x="460" y="114" width="142" height="22" rx="5" fill="#0D1424" stroke="#3B82F6" stroke-opacity="0.45"/>
+  <text x="531" y="128.5" text-anchor="middle" fill="#BFDBFE" font-family="ui-monospace, monospace" font-size="9">Drop XMP, /Prev, /Info</text>
+  <rect x="460" y="142" width="142" height="22" rx="5" fill="#0D1424" stroke="#3B82F6" stroke-opacity="0.45"/>
+  <text x="531" y="156.5" text-anchor="middle" fill="#BFDBFE" font-family="ui-monospace, monospace" font-size="9">Prune orphan objects</text>
+  <text x="460" y="185" fill="#94A3B8" font-family="ui-monospace, monospace" font-size="9.5">Classic ASCII XRef table</text>
+
+  <!-- Arrow 3->4 -->
+  <line x1="618" y1="141" x2="652" y2="141" stroke="#34D399" stroke-width="2" class="r-dash" marker-end="url(#rArrowOk)"/>
+
+  <!-- Stage 4 -->
+  <rect x="654" y="80" width="234" height="122" rx="12" fill="#0C1F1C" stroke="#16A36A" stroke-opacity="0.7" stroke-width="1.5"/>
+  <text x="670" y="102" fill="#6EE7B7" font-family="ui-monospace, monospace" font-size="10.5" font-weight="700">4. VERIFY OR DISCARD</text>
+  <text x="670" y="126" fill="#E2E8F0" font-family="ui-monospace, monospace" font-size="10">✓ Residual target text == 0</text>
+  <text x="670" y="144" fill="#E2E8F0" font-family="ui-monospace, monospace" font-size="10">✓ Orphaned objects == 0</text>
+  <text x="670" y="162" fill="#E2E8F0" font-family="ui-monospace, monospace" font-size="10">✓ Metadata / attachments clean</text>
+  <rect x="670" y="173" width="102" height="19" rx="5" fill="#16A36A"/>
+  <text x="721" y="186" text-anchor="middle" fill="#FFFFFF" font-family="ui-monospace, monospace" font-size="9" font-weight="700">PASS → SAVE PDF</text>
+  <rect x="780" y="173" width="92" height="19" rx="5" fill="#7F1D1D"/>
+  <text x="826" y="186" text-anchor="middle" fill="#FECACA" font-family="ui-monospace, monospace" font-size="9" font-weight="700">FAIL → DROP</text>
+
+  <!-- Animated packets -->
+  <circle r="4" fill="#FBBF24">
+    <animateMotion dur="1.6s" repeatCount="indefinite" path="M 198 141 L 232 141"/>
+  </circle>
+  <circle r="4" fill="#FBBF24">
+    <animateMotion dur="1.6s" begin="0.5s" repeatCount="indefinite" path="M 408 141 L 442 141"/>
+  </circle>
+  <circle r="4" fill="#34D399">
+    <animateMotion dur="1.6s" begin="1.0s" repeatCount="indefinite" path="M 618 141 L 652 141"/>
+  </circle>
+
+  <text x="32" y="229" fill="#64748B" font-family="ui-monospace, monospace" font-size="10">Any verification failure aborts export and deletes the temporary file — unsafe output is never committed to disk.</text>
+</svg>
