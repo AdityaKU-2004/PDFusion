@@ -30,7 +30,7 @@
   "bundle": {
     "active": true,
     "targets": ["deb"],
-    "category": "Office",
+    "category": "Productivity",
     "shortDescription": "Offline-first desktop PDF toolkit for merging, splitting, redacting, compressing, and sanitizing documents.",
     "longDescription": "PDFusion is an all-in-one local Linux desktop PDF toolkit built with Tauri 2, Rust, and React. Merge, split, reorder, rotate, flatten, permanently redact, strip metadata, and optionally compress PDFs with Ghostscript without cloud uploads or user accounts.",
     "copyright": "Copyright © 2026 PDFusion",

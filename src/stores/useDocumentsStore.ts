@@ -5,6 +5,10 @@ import {
   persistRecentDocumentToBackend,
 } from '@/src/services/document/fileService';
 import { removeDocumentPersistence } from '@/src/services/document/documentService';
+import {
+  legacyItemToPersistedRecord,
+  useHistoryStore,
+} from '@/src/store/historyStore';
 import type {
   DashboardStat,
   DocumentSortField,
@@ -175,20 +179,15 @@ export const useDocumentsStore = create<DocumentsState>()(
         set((state) => ({
           history: [entry, ...state.history.filter((h) => h.id !== entry.id)],
         }));
-        void import('@/src/store/historyStore').then(
-          ({ legacyItemToPersistedRecord, useHistoryStore }) =>
-            useHistoryStore
-              .getState()
-              .recordOperationHistory(legacyItemToPersistedRecord(entry))
-        );
+        useHistoryStore
+          .getState()
+          .recordOperationHistory(legacyItemToPersistedRecord(entry));
       },
       removeHistoryEntry: (id) => {
         set((state) => ({
           history: state.history.filter((h) => h.id !== id),
         }));
-        void import('@/src/store/historyStore').then(({ useHistoryStore }) =>
-          useHistoryStore.getState().deleteEntry(id)
-        );
+        useHistoryStore.getState().deleteEntry(id);
       },
       clearHistory: () => {
         set({ history: [] });

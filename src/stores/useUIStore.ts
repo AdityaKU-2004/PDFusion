@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useNotificationStore } from '@/src/store/notificationStore';
 
 export interface WorkspaceNotice {
   id: string;
@@ -59,15 +60,12 @@ export const useUIStore = create<UIState>((set) => ({
         tone,
       },
     });
-    void import('@/src/store/notificationStore').then(
-      ({ useNotificationStore }) =>
-        useNotificationStore.getState().notify({
-          title: tone === 'success' ? 'Operation Completed' : 'Notice',
-          message,
-          tone,
-          silentToast: true,
-        })
-    );
+    useNotificationStore.getState().notify({
+      title: tone === 'success' ? 'Operation Completed' : 'Notice',
+      message,
+      tone,
+      silentToast: true,
+    });
   },
   dismissToast: () => set({ toast: null }),
   setPendingDeleteDocId: (pendingDeleteDocId) => set({ pendingDeleteDocId }),
