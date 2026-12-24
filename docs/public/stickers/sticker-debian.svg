@@ -1,0 +1,9 @@
+<svg width="210" height="68" viewBox="0 0 210 68" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="3" y="3" width="204" height="62" rx="14" fill="#18111D" stroke="#FFFFFF" stroke-width="3"/>
+  <rect x="8" y="8" width="194" height="52" rx="10" stroke="#E11D48" stroke-opacity="0.7" stroke-width="1.5"/>
+  <rect x="19" y="19" width="30" height="30" rx="8" fill="#E11D48"/>
+  <path d="M26 29L34 25L42 29V39L34 43L26 39V29Z" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M26 29L34 33L42 29M34 33V43" stroke="#FFFFFF" stroke-width="2"/>
+  <text x="58" y="30" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="800">DEBIAN .DEB</text>
+  <text x="58" y="47" fill="#FDA4AF" font-family="ui-monospace, monospace" font-size="11" font-weight="600">Ubuntu x86_64 · amd64</text>
+</svg>

@@ -1,0 +1,26 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bgDark" x1="48" y1="36" x2="464" y2="476" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#131A26"/>
+      <stop offset="100%" stop-color="#090B10"/>
+    </linearGradient>
+    <linearGradient id="blueSheet" x1="128" y1="112" x2="360" y2="396" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#65B5FF"/>
+      <stop offset="55%" stop-color="#2677FF"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="foldAccent" x1="296" y1="96" x2="376" y2="176" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C5FD"/>
+      <stop offset="100%" stop-color="#2677FF"/>
+    </linearGradient>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#bgDark)" stroke="#2677FF" stroke-opacity="0.45" stroke-width="8"/>
+  <rect x="38" y="38" width="436" height="436" rx="98" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="3"/>
+  <path d="M124 148C124 128.118 140.118 112 160 112H270L340 182V376C340 395.882 323.882 412 304 412H160C140.118 412 124 395.882 124 376V148Z" fill="url(#blueSheet)" fill-opacity="0.92"/>
+  <path d="M174 118C174 102.536 186.536 90 202 90H300L382 172V358C382 373.464 369.464 386 354 386H202C186.536 386 174 373.464 174 358V118Z" fill="#FFFFFF"/>
+  <path d="M300 90V154C300 163.941 308.059 172 318 172H382L300 90Z" fill="url(#foldAccent)"/>
+  <rect x="216" y="212" width="124" height="22" rx="11" fill="#2677FF"/>
+  <rect x="216" y="256" width="96" height="22" rx="11" fill="#4895FF"/>
+  <rect x="216" y="300" width="66" height="22" rx="11" fill="#090B10"/>
+  <circle cx="316" cy="311" r="14" fill="#2677FF"/>
+</svg>
