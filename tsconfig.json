@@ -24,5 +24,17 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist", "docs"]
+  "include": [
+    "src",
+    "vite.config.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "docs",
+    "docs/dist",
+    "src-tauri/target",
+    "src-tauri/gen",
+    "coverage"
+  ]
 }
